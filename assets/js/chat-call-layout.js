@@ -26,6 +26,7 @@
     const playerHint = control('player-hint')
     const compact = window.matchMedia?.('(max-width: 640px), (max-width: 940px) and (max-height: 520px)')
     const viewport = window.visualViewport
+    const header = document.querySelector('body > .header')
     const previews = {
       compose: { opener: control('compose'), content: composerPanel, label: '发消息', focus: () => input },
       quality: {
@@ -251,6 +252,15 @@
     }
 
     function fitViewport() {
+      // 手机通话占用博客导航以下的可见区域，标题换行时也保留完整高度。
+      if (header && room.classList.contains('is-call-expanded')) {
+        const top = viewport?.scale === 1 ? viewport.offsetTop : 0
+        document.body.style.setProperty('--chat-header-top', top + 'px')
+        document.body.style.setProperty('--chat-header-height', header.offsetHeight + 'px')
+      } else {
+        document.body.style.removeProperty('--chat-header-top')
+        document.body.style.removeProperty('--chat-header-height')
+      }
       // 手机软键盘可能只缩小可视视口。让下方输入框随可见区域一起上移。
       if (room.classList.contains('is-call-expanded') && viewport?.height > 0 && viewport.scale === 1) {
         room.style.setProperty('--call-viewport-top', viewport.offsetTop + 'px')
@@ -332,6 +342,7 @@
     })
     compact?.addEventListener?.('change', sync)
     window.addEventListener('resize', fitViewport)
+    if (header && typeof ResizeObserver !== 'undefined') new ResizeObserver(fitViewport).observe(header)
     viewport?.addEventListener('resize', fitViewport)
     viewport?.addEventListener('scroll', fitViewport)
     if (typeof ResizeObserver === 'function') new ResizeObserver(placeThumbnail).observe(stage)

@@ -86,6 +86,15 @@ function check(name, condition, detail = '') {
 
 console.log(`构建产物检查：共 ${pages.length} 个 HTML 文件\n`)
 
+const chatStyles = pages.filter(page => /\/css\/chat-ui[^"'\s>]*\.css/.test(readFileSync(page, 'utf8'))).map(rel)
+check('C 版样式只加载在各聊天室页面', chatStyles.length === chatPages.length && chatPages.every(path => chatStyles.includes(path)))
+for (const page of pages.filter(page => isChatPage(rel(page)))) {
+  const html = readFileSync(page, 'utf8')
+  check(rel(page) + ' 中只有一个通话入口，且位于输入区', (html.match(/data-chat-call-invite/g) || []).length === 1 &&
+    /<form[^>]*data-chat-composer[^>]*>[\s\S]*?data-chat-call-invite[\s\S]*?<\/form>/.test(html))
+  check(rel(page) + ' 中有 24 个贴图按钮', (html.match(/data-chat-sticker=/g) || []).length === 24)
+}
+
 console.log(`聊天室页面（共 ${chatPages.length} 个：${chatPages.join(', ')}）`)
 check('存在 /chat/ 页面', chatPages.includes('chat/index.html'))
 

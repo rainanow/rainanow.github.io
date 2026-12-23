@@ -34,62 +34,14 @@ body:has(.chat-page) {
   display: none !important;
 }
 
-/* --- 顶栏：连接状态 + 当前用户 --- */
-
-.chat__bar {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  font-size: 0.85rem;
-  color: var(--secondary, #6b7280);
-}
-
-.chat__status {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-/* 用一个小圆点表达连接状态 */
-.chat__status::before {
-  content: "";
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.45;
-}
-
-.chat__status[data-state="online"]::before {
-  background: #22c55e;
-  opacity: 1;
-}
-
-.chat__status[data-state="connecting"]::before {
-  background: #f59e0b;
-  opacity: 1;
-}
-
-.chat__status[data-state="offline"]::before {
-  background: #ef4444;
-  opacity: 1;
-}
-
-/* 顶栏不再用 space-between：状态和「成员列表」要挨在一起，用户名/退出自己贴右 */
-.chat__self {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  margin-left: auto;
-}
+.chat__call-actions { display: flex; align-items: center; gap: 0.35rem; }
+.chat:has(.chat__call:not([hidden])) .chat__call-actions,
+.chat:has(.chat__room[hidden]) .chat__call-actions { display: none; }
 
 .chat__active-calls {
   position: absolute;
   z-index: 5;
-  inset: calc(100% + 0.35rem) 0 auto;
+  inset: 8px 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -530,9 +482,9 @@ video.chat__call-feed.is-mirrored {
   --border: #34373d;
   position: fixed;
   z-index: 80;
-  inset: var(--call-viewport-top, 0) 0 auto;
-  height: var(--call-viewport-height, 100vh);
-  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+  inset: calc(var(--call-viewport-top, 0px) + var(--chat-header-height, 0px)) 0 auto;
+  height: calc(var(--call-viewport-height, 100vh) - var(--chat-header-height, 0px));
+  padding: 0 env(safe-area-inset-right, 0px)
            env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   background: var(--theme);
   overflow: auto;
@@ -541,7 +493,7 @@ video.chat__call-feed.is-mirrored {
 
 @supports (height: 100dvh) {
   .chat__room.is-call-expanded {
-    height: var(--call-viewport-height, 100dvh);
+    height: calc(var(--call-viewport-height, 100dvh) - var(--chat-header-height, 0px));
   }
 }
 
@@ -549,10 +501,18 @@ body:has(.chat__room.is-call-expanded) {
   overflow: hidden;
 }
 
+body:has(.chat__room.is-call-expanded) > .header {
+  position: fixed;
+  inset: var(--chat-header-top, 0px) 0 auto;
+  padding-top: env(safe-area-inset-top, 0px);
+  z-index: 82;
+  background: var(--theme);
+}
+
 .chat:has(.chat__room.is-call-expanded) > .chat__notice {
   position: fixed;
   z-index: 81;
-  inset: max(0.5rem, env(safe-area-inset-top)) 0.5rem auto;
+  inset: calc(var(--chat-header-top, 0px) + var(--chat-header-height, 0px) + 0.5rem) 0.5rem auto;
 }
 
 .chat__room.is-call-expanded > .chat__call {
@@ -592,9 +552,24 @@ body:has(.chat__room.is-call-expanded) {
   padding: 0.65rem clamp(0.35rem, 3vw, 1rem);
 }
 
-.chat__room.is-call-expanded > .chat__messages,
-.chat__room.is-call-expanded > .chat__resize {
+.chat__room.is-call-expanded > .chat__messages {
   display: none;
+}
+
+/* 麦克风和摄像头主键直接开关，旁边的箭头只打开设置。 */
+.chat__call-device { display: inline-flex; gap: 1px; }
+.chat__call-device:has(> [hidden]) { display: none; }
+.chat__call-device > :first-child { border-radius: 2rem 0 0 2rem; }
+.chat__call-device .chat__call-settings {
+  width: 32px;
+  border-radius: 0 2rem 2rem 0;
+}
+.chat__call-settings svg { width: 16px; }
+.chat__room.is-call-expanded .chat__call-controls { gap: clamp(4px, 2vw, 14px); padding-inline: 4px; }
+@media (max-width: 360px) {
+  .chat__room.is-call-expanded .chat__call-controls { gap: 4px; }
+  .chat__call-button { width: 40px; height: 40px; }
+  .chat__call-device .chat__call-settings { width: 29px; }
 }
 
 /* --- 提示条 / 报错 --- */
@@ -802,37 +777,6 @@ body:has(.chat__room.is-call-expanded) {
 
 .chat__call-card-action {
   flex: none;
-}
-
-/* A visible drag target also supports arrow keys and double-click/Home to reset. */
-.chat__resize {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 18px;
-  margin-block: -0.3rem;
-  border-radius: 4px;
-  cursor: ns-resize;
-  touch-action: none;
-  user-select: none;
-}
-
-.chat__resize::before {
-  content: "";
-  width: 3rem;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--tertiary, #ddd);
-}
-
-.chat__resize:hover::before,
-.chat__resize:focus-visible::before {
-  background: var(--secondary, #777);
-}
-
-.chat__resize:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
 }
 
 /*
@@ -1111,34 +1055,6 @@ body:has(.chat__room.is-call-expanded) {
   border-radius: var(--radius, 6px);
 }
 
-/* --- 成员名单（挂在在线人数右边的折叠开关） --- */
-
-/*
- * 开关做得轻一些：它是「在线 N 人」的附属说明，不是页面上的主要操作，
- * 所以不套按钮边框，就跟状态文字一个体量。
- */
-/* 成员和房间两个开关长一个样，都挂在状态栏那一行里 */
-.chat__members-toggle,
-.chat__rooms-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  appearance: none;
-  border: none;
-  background: none;
-  /* 全靠内边距把它们撑成够点的目标（成员那个里面只有一个三角） */
-  padding: 0.1rem 0.3rem;
-  font: inherit;
-  font-size: 0.8rem;
-  color: var(--secondary, #6b7280);
-  cursor: pointer;
-}
-
-.chat__members-toggle:hover,
-.chat__rooms-toggle:hover {
-  color: var(--primary, #111827);
-}
-
 /*
  * 管理员专属的单图标按钮（导出 / 清空）。和上面两个开关一样是「轻操作」的体量：
  * 没有边框、没有底色，就是个能点的图标。
@@ -1245,8 +1161,6 @@ body:has(.chat__room.is-call-expanded) {
 }
 
 /* 展开时三角翻过来：朝下＝还能拉开，朝上＝点一下收回去 */
-.chat__members-toggle[aria-expanded="true"] .chat__members-caret,
-.chat__rooms-toggle[aria-expanded="true"] .chat__members-caret,
 .chat__members-title--toggle[aria-expanded="true"] .chat__members-caret {
   transform: rotate(180deg);
 }
@@ -1419,20 +1333,6 @@ body:has(.chat__room.is-call-expanded) {
 
 /* --- 输入区 --- */
 
-.chat__composer {
-  display: flex;
-  flex: none;
-  align-items: flex-start;
-  gap: 0.5rem;
-}
-
-/* 将上传和视频邀请定位在输入框内部。 */
-.chat__composer-box {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .chat__composer textarea {
   display: block;
   width: 100%;
@@ -1446,31 +1346,7 @@ body:has(.chat__room.is-call-expanded) {
   background: var(--chat-panel, #fff);
   border: 1px solid var(--border, #e5e7eb);
   border-radius: var(--radius, 6px);
-  /* 左边留一截给「+」，文字整体避开它 */
-  padding: 0.5rem 0.65rem 0.5rem 1.9rem;
-}
-
-.chat__composer-tools {
-  position: absolute;
-  inset: 0.35rem auto 0.35rem 0.35rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-}
-
-.chat__room > .chat__composer .chat__composer-box:has(.chat__call-invite:not([hidden])) textarea {
-  min-height: 3.45rem;
-}
-
-.chat__call-composer .chat__composer-tools,
-.chat__call-composer [data-chat-send] {
-  display: none;
-}
-
-.chat__call-composer textarea {
-  padding: 0.45rem 0.6rem;
-  font-size: max(1rem, 16px);
-  resize: none;
+  padding: 0.5rem 0.65rem 0.5rem 2.75rem;
 }
 
 .chat__composer textarea:focus-visible {
@@ -1478,49 +1354,6 @@ body:has(.chat__room.is-call-expanded) {
   outline-offset: 1px;
 }
 
-/* 上传入口：就在输入框里面、左下角，点它去触发那个藏起来的 file input */
-.chat__upload,
-.chat__call-invite {
-  flex: none;
-  width: 1.35rem;
-  height: 1.35rem;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  appearance: none;
-  border: none;
-  background: none;
-  border-radius: 50%;
-  color: var(--secondary, #6b7280);
-  font-size: 1.1rem;
-  line-height: 1;
-  cursor: pointer;
-  transition: color 0.12s ease, background 0.12s ease;
-}
-
-.chat__upload {
-  margin-top: auto;
-}
-
-.chat__upload:hover:not(:disabled),
-.chat__call-invite:hover:not(:disabled) {
-  color: var(--primary, #111827);
-  background: var(--entry, #f9fafb);
-}
-
-.chat__upload:disabled,
-.chat__call-invite:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-@media (max-width: 600px) {
-  .chat__messages {
-    height: 60vh;
-    padding: 0.55rem 0.7rem;
-  }
-}
 
 /* 状态栏里那个改密码的小图标按钮，和「退出」并排但视觉上更轻 */
 .chat__icon-button {

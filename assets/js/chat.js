@@ -73,10 +73,10 @@
     auth: root.querySelector('[data-chat-auth]'),
     room: root.querySelector('[data-chat-room]'),
     messages: root.querySelector('[data-chat-messages]'),
-    resize: root.querySelector('[data-chat-resize]'),
     more: root.querySelector('[data-chat-more]'),
     empty: root.querySelector('[data-chat-empty]'),
     callInvite: root.querySelector('[data-chat-call-invite]'),
+    callRoute: root.querySelector('[data-chat-call-route]'),
     callCards: root.querySelector('[data-chat-call-cards]'),
     activeCalls: root.querySelector('[data-chat-active-calls]'),
     form: root.querySelector('[data-chat-form]'),
@@ -102,21 +102,15 @@
     passwordCancel: root.querySelector('[data-chat-password-cancel]'),
     passwordHint: root.querySelector('[data-chat-password-hint]'),
     membersToggle: root.querySelector('[data-chat-members-toggle]'),
-    membersPanel: root.querySelector('[data-chat-members-panel]'),
     membersStatus: root.querySelector('[data-chat-members-status]'),
     onlineList: root.querySelector('[data-chat-online-list]'),
-    onlineCount: root.querySelector('[data-chat-online-count]'),
     offlineList: root.querySelector('[data-chat-offline-list]'),
     offlineToggle: root.querySelector('[data-chat-offline-toggle]'),
     offlineCount: root.querySelector('[data-chat-offline-count]'),
-    roomsToggle: root.querySelector('[data-chat-rooms-toggle]'),
-    roomsPanel: root.querySelector('[data-chat-rooms-panel]'),
     exportButton: root.querySelector('[data-chat-export]'),
     purgeButton: root.querySelector('[data-chat-purge]'),
     upload: root.querySelector('[data-chat-upload]'),
-    file: root.querySelector('[data-chat-file]'),
-    lightbox: root.querySelector('[data-chat-lightbox]'),
-    lightboxImage: root.querySelector('[data-chat-lightbox-image]')
+    file: root.querySelector('[data-chat-file]')
   }
 
   if (API === '') {
@@ -169,6 +163,22 @@
       })
     : null
 
+  function getMe() { return me }
+  function isCalling() { return root.querySelector('[data-chat-call]')?.hidden === false }
+
+  var viewer = window.createYuloViewer({ root })
+  var mediaUI = window.createYuloMedia({ root, room: ROOM, api, getMe, notice, ownMediaUrl, uploadLimit })
+  var shell = window.createYuloShell({
+    root, room: ROOM, api, getMe, notice, clearPendingConfirm, loadMembers,
+    avatar: mediaUI.avatar, editAvatar: mediaUI.editAvatar
+  })
+  var messageUI = window.createYuloMessages({
+    root, getMe, avatar: mediaUI.avatar, renderInline, timeElement, isMediaOnly,
+    deleteMessage, notice, findByID, loadOlder, canLoadOlder, formatTime, openLightbox: viewer.openLightbox
+  })
+  var composer = window.createYuloComposer({ root, getMe, uploadFile, sendMessage })
+  var voice = window.createYuloVoice({ root, getMe, uploadFile, notice, isCalling })
+
   // --- 小工具 ---------------------------------------------------------------
 
   function setStatus(text, state) {
@@ -207,7 +217,7 @@
    * 每个字都要算成本。
    */
   function onlineStatus(count) {
-    return '在线 ' + count + ' 人'
+    return count + ' 人在线'
   }
 
   function jsonHeaders() {
@@ -340,6 +350,7 @@
   // --- 渲染 -----------------------------------------------------------------
 
   function clearMessages() {
+    messageUI.reset()
     if (el.messages === null) return
     Array.prototype.slice.call(el.messages.querySelectorAll('.chat__message')).forEach(function (node) {
       node.remove()
@@ -369,6 +380,7 @@
 
   function findByID(id) {
     if (el.messages === null) return null
+    if (!/^[\w-]+$/.test(id)) return null
     return el.messages.querySelector('.chat__message[data-id="' + id + '"]')
   }
 
@@ -449,21 +461,6 @@
     return link
   }
 
-  /** 点图放大：把 src 丢进那块全屏遮罩里。 */
-  function openLightbox(event) {
-    if (el.lightbox === null || el.lightboxImage === null) return
-    var src = event.currentTarget.getAttribute('src')
-    if (src === null || src === '') return
-    el.lightboxImage.src = src
-    el.lightbox.hidden = false
-  }
-
-  function closeLightbox() {
-    if (el.lightbox === null) return
-    el.lightbox.hidden = true
-    if (el.lightboxImage !== null) el.lightboxImage.src = ''
-  }
-
   /** 把一段文本按上面的规则塞进 parent，全程不经过 innerHTML。 */
   function renderInline(parent, text) {
     var rest = String(text)
@@ -487,7 +484,9 @@
           // 用 setAttribute 能保证属性真的落到 DOM 上，测试也才验得到
           image.setAttribute('loading', 'lazy')
           image.setAttribute('decoding', 'async')
-          image.addEventListener('click', openLightbox)
+          image.addEventListener('click', function (event) {
+            viewer.openLightbox(event.currentTarget.src, event.currentTarget.alt)
+          })
           parent.appendChild(image)
         } else if (rule.tag === 'a') {
           var media = ownMediaUrl(matched[2])
@@ -535,7 +534,7 @@
   var MEDIA_MARKUP = /!?\[[^\]]*\]\([^)\s]+\)/g
 
   function isMediaOnly(body) {
-    return body.replace(MEDIA_MARKUP, '').trim() === ''
+    return /^\[sticker:\d{2}\]$/.test(body) || body.replace(MEDIA_MARKUP, '').trim() === ''
   }
 
   /** 时间元素，普通消息和系统提示共用（口径一致，都是本地时间的 HH:MM）。 */
@@ -588,52 +587,7 @@
 
   function renderMessage(message) {
     if (message.kind === KIND_SYSTEM) return renderSystemMessage(message)
-
-    var article = document.createElement('article')
-    article.className = 'chat__message'
-    article.dataset.id = message.id
-    if (me !== null && message.userId === me.id) article.classList.add('is-mine')
-
-    var head = document.createElement('div')
-    head.className = 'chat__message-head'
-
-    var author = document.createElement('span')
-    author.className = 'chat__author'
-    // Names remain plain text; message authors control their own usernames.
-    author.textContent = message.username
-
-    var time = timeElement(message.createdAt)
-
-    // 撤回按钮每条消息都渲染、一直可见；能不能点由权限决定：
-    // 自己发的、以及管理员的可以点，其余置成 disabled 灰掉。
-    // 前端这道只是「别让人白点」，真正的判定在后端（不是作者又不是 admin 会拿到 403）。
-    var canDelete = me !== null && (message.userId === me.id || me.role === 'admin')
-    var remove = document.createElement('button')
-    remove.type = 'button'
-    remove.className = 'chat__delete'
-    remove.textContent = '×'
-    remove.disabled = !canDelete
-    remove.title = canDelete ? '撤回这条消息' : '只能撤回自己的消息'
-    remove.setAttribute('aria-label', remove.title)
-    if (canDelete) {
-      remove.addEventListener('click', function () {
-        deleteMessage(message.id)
-      })
-    }
-
-    // CSS reserves a right-hand action column for both own and other messages.
-    head.appendChild(author)
-    head.appendChild(time)
-    head.appendChild(remove)
-
-    var body = document.createElement('p')
-    body.className = 'chat__body'
-    if (isMediaOnly(message.body)) body.classList.add('is-media')
-    renderInline(body, message.body)
-
-    article.appendChild(head)
-    article.appendChild(body)
-    return article
+    return messageUI.render(message)
   }
 
   function sortKey(node) {
@@ -666,7 +620,9 @@
       if (latest !== undefined) {
         var latestAt = sortKey(latest)
         if (message.createdAt < latestAt || (message.createdAt === latestAt && message.id <= latest.dataset.id)) return
+        var next = latest.nextElementSibling
         latest.remove()
+        messageUI.removed(latest.dataset.id, next)
       }
     }
 
@@ -685,14 +641,21 @@
       }
     }
     if (!placed) el.messages.insertBefore(node, existing[0] || el.callCards)
-
+    messageUI.inserted(node, message)
     if (el.empty !== null) el.empty.hidden = true
+    return true
+  }
+
+  function canInvite() {
+    return me !== null && videoCalls !== null && videoCalls.canInvite() &&
+      socket !== null && socket.readyState === WebSocket.OPEN
   }
 
   function renderRoomCalls() {
-    var ready = me !== null && videoCalls !== null && videoCalls.canInvite() &&
-      socket !== null && socket.readyState === WebSocket.OPEN
+    var ready = canInvite()
+    root.querySelectorAll('.chat__member-call').forEach(function (button) { button.hidden = !ready })
     if (el.callInvite !== null) el.callInvite.hidden = !ready
+    if (el.callRoute !== null) el.callRoute.hidden = !ready || !videoCalls.canUseDomestic()
 
     var cards = document.createDocumentFragment()
     var statuses = document.createDocumentFragment()
@@ -716,6 +679,7 @@
       detail.className = 'chat__call-card-status'
       detail.textContent = call.phase === 'ringing' ? '等待成员加入' :
         call.phase === 'connecting' ? '正在连接' : '通话中'
+      if (call.route === 'domestic') detail.textContent += ' · 国内线路'
       copy.append(title, detail)
       card.appendChild(copy)
 
@@ -832,34 +796,31 @@
       })
   }
 
-  function loadOlder() {
-    if (el.messages === null || !hasMore || oldestCreatedAt === null) return
+  function canLoadOlder() {
+    return !!el.messages && hasMore && oldestCreatedAt !== null && !el.more.disabled
+  }
+
+  async function loadOlder() {
+    if (!canLoadOlder()) return false
+    var profile = me
     var container = el.messages
     var previousHeight = container.scrollHeight
     var previousTop = container.scrollTop
     el.more.disabled = true
-
-    loadHistory(oldestCreatedAt, oldestId)
-      .then(function (page) {
-        // 走 insertMessage 而不是自己拼 DOM：插入位置按 createdAt 定位（结果一样），
-        // 而且它**会更新游标（oldestCreatedAt + oldestId 两个）**。
-        // 之前这里自己 renderMessage + insertBefore，唯独漏了更新游标，
-        // 于是第二次翻页请求的还是同一个 before，服务端原样返回同一页，
-        // 消息全部已存在被跳过 —— 表现就是「按钮还在，点了没反应」。
-        page.messages.forEach(function (message) {
-          insertMessage(message)
-        })
-        hasMore = page.hasMore === true
-        updateMoreButton()
-        // 保持视觉位置：补进来的内容有多高，就把滚动位置往下推多少
-        container.scrollTop = previousTop + (container.scrollHeight - previousHeight)
-      })
-      .catch(function (error) {
-        notice(error.message, 'error')
-      })
-      .then(function () {
-        el.more.disabled = false
-      })
+    try {
+      var page = await loadHistory(oldestCreatedAt, oldestId)
+      if (me !== profile) return false
+      page.messages.forEach(insertMessage)
+      hasMore = page.hasMore === true
+      updateMoreButton()
+      container.scrollTop = previousTop + (container.scrollHeight - previousHeight)
+      return true
+    } catch (error) {
+      if (me === profile) notice(error.message, 'error')
+      return false
+    } finally {
+      el.more.disabled = false
+    }
   }
 
   /**
@@ -895,46 +856,50 @@
    * 不传参数 = 发输入框里的内容（用户手打）。
    * 传参数 = 发这个字符串（上传文件后直接把 `![文件名](url)` 发出去，不经过输入框）。
    */
-  function sendMessage(presetBody) {
-    if (el.input === null) return
+  async function sendMessage(presetBody, retryingText, replyId = messageUI.replyTo()) {
+    if (!me || !el.input) return false
+    var profile = me
     var fromInput = presetBody === undefined
     var body = (fromInput ? el.input.value : String(presetBody)).trim()
-    if (body === '') return
+    if (!body) return false
 
-    if (fromInput) el.input.value = ''
-    el.send.disabled = true
+    if (fromInput) {
+      el.input.value = ''
+      composer.sync()
+      el.input.focus()
+    }
     notice('')
-
-    api('/api/messages', {
-      method: 'POST',
-      headers: jsonHeaders(),
-      body: JSON.stringify({ body: body, room: ROOM })
-    })
-      .then(function (response) {
-        return response.json().catch(function () {
-          return null
-        }).then(function (payload) {
-          if (!response.ok) throw new Error((payload && payload.error) || '发送失败（' + response.status + '）')
-          return payload
-        })
+    try {
+      var response = await api('/api/messages', {
+        method: 'POST',
+        body: { body, room: ROOM, ...(replyId ? { replyTo: replyId } : {}) }
       })
-      .then(function (payload) {
-        if (payload && payload.message) {
-          var shouldStick = nearBottom()
-          insertMessage(payload.message)
-          if (shouldStick) scrollToBottom()
-        }
-      })
-      .catch(function (error) {
-        notice(error.message, 'error')
-        // 手打的内容发失败就还回输入框，别让人白打一遍。
-        // 上传发出的内容不还 —— 还回去是一串 markdown，看着莫名其妙。
-        if (fromInput) el.input.value = body
-      })
-      .then(function () {
-        el.send.disabled = false
-        el.input.focus()
-      })
+      var payload = await response.json().catch(() => null)
+      if (profile !== me) return false
+      if (!response.ok) throw new Error(payload?.error || '发送失败（' + response.status + '）')
+      messageUI.sent(replyId)
+      if (payload?.message) {
+        var shouldStick = nearBottom()
+        insertMessage(payload.message)
+        if (shouldStick) scrollToBottom()
+      }
+      return true
+    } catch (error) {
+      if (profile !== me) return false
+      notice(error.message, 'error')
+      if ((fromInput || retryingText) && !el.input.value && replyId === messageUI.replyTo()) {
+        el.input.value = body
+        composer.sync()
+      } else if (el.notice) {
+        var retry = document.createElement('button')
+        retry.type = 'button'
+        retry.className = 'chat__button'
+        retry.textContent = '重试上一条'
+        retry.addEventListener('click', function () { sendMessage(body, fromInput || retryingText, replyId) })
+        el.notice.appendChild(retry)
+      }
+      return false
+    }
   }
 
   // --- 上传 -----------------------------------------------------------------
@@ -1008,7 +973,10 @@
    * 只传一个文件，没必要为它引入 multipart 解析。
    */
   function uploadFile(file) {
-    if (me === null) return
+    if (!me) return
+    if (el.upload?.disabled) return notice('正在上传，请稍后再试', 'error')
+    var profile = me
+    var replyId = messageUI.replyTo()
 
     if (file.size > uploadLimit()) {
       notice(
@@ -1018,11 +986,13 @@
       return
     }
 
+    composer.setUploading(true)
     if (el.upload !== null) el.upload.disabled = true
     notice('正在处理 ' + file.name + ' …')
 
-    shrinkImage(file)
+    return shrinkImage(file)
       .then(function (blob) {
+        if (me !== profile) throw new Error('登录已变更')
         notice('正在上传（' + formatBytes(blob.size) + '）…')
         return api('/api/uploads', {
           method: 'POST',
@@ -1058,18 +1028,21 @@
           })
       })
       .then(function (payload) {
+        if (me !== profile) return
         notice('')
         // 图片用 markdown 图片语法（内联展开），其它用链接（渲染成下载条目）
         var line =
           payload.kind === 'image'
             ? '![' + payload.filename + '](' + payload.url + ')'
             : '[' + payload.filename + '](' + payload.url + ')'
-        return sendMessage(line)
+        return sendMessage(line, false, replyId)
       })
       .catch(function (error) {
-        notice(error.message, 'error')
+        if (me === profile) notice(error.message, 'error')
       })
       .then(function () {
+        if (me !== profile) return
+        composer.setUploading(false)
         if (el.upload !== null) el.upload.disabled = false
       })
   }
@@ -1380,6 +1353,8 @@
   function memberNode(member) {
     var item = document.createElement('li')
     item.className = 'chat__member'
+    item.dataset.userId = member.id
+    item.dataset.username = member.username
     if (member.online === true) item.classList.add('is-online')
     if (me !== null && member.id === me.id) item.classList.add('is-me')
 
@@ -1404,6 +1379,24 @@
       tag.className = 'chat__member-muted'
       tag.textContent = muted
       item.appendChild(tag)
+    }
+
+    if (member.online && me && member.id !== me.id) {
+      var call = document.createElement('button')
+      call.type = 'button'
+      call.className = 'chat__member-call'
+      call.title = '与' + member.username + '视频通话'
+      call.setAttribute('aria-label', call.title)
+      call.hidden = !canInvite()
+      var icon = el.callInvite?.querySelector('svg')?.cloneNode(true)
+      if (icon) call.appendChild(icon)
+      else call.textContent = '视频'
+      call.addEventListener('click', function () {
+        if (!canInvite()) return
+        shell.closeMenus()
+        videoCalls.invite(member)
+      })
+      item.appendChild(call)
     }
 
     // 管理员操作按钮靠右（margin-left:auto），所以「不显示」时名字和
@@ -1509,10 +1502,11 @@
     fillMemberList(el.onlineList, online)
     fillMemberList(el.offlineList, offline)
 
-    if (el.onlineCount !== null) el.onlineCount.textContent = String(online.length)
     if (el.offlineCount !== null) el.offlineCount.textContent = String(offline.length)
 
     setMembersStatus('')
+    shell.updateMembers(members)
+    messageUI.refreshMembers(members)
   }
 
   /**
@@ -1527,7 +1521,8 @@
    * 缓存里的人，在线集合里有就算在线，没有就算离线。
    */
   function loadMembers(onlineOnly) {
-    if (membersLoading) return
+    if (!me || membersLoading) return
+    var profile = me
     membersLoading = true
     setMembersStatus('正在加载…')
 
@@ -1540,6 +1535,7 @@
         return response.json()
       })
       .then(function (payload) {
+        if (me !== profile) return
         var members = Array.isArray(payload.members) ? payload.members : []
 
         if (!onlineOnly) {
@@ -1565,10 +1561,10 @@
         renderMembers(memberCache)
       })
       .catch(function (error) {
-        setMembersStatus(error.message, 'error')
+        if (me === profile) setMembersStatus(error.message, 'error')
       })
       .then(function () {
-        membersLoading = false
+        if (me === profile) membersLoading = false
       })
   }
 
@@ -1578,12 +1574,9 @@
    * 两道节流叠在一起，都是为了少读 D1：
    *   1. 攒 800ms —— 同一瞬间可能连着来好几条（一个人断线重连就是 leave+join）；
    *   2. 走 `scope=online` —— 这类刷新压根不查 users 表，只问 DO。
-   *      全量名单只在首次展开面板时拉一次（见 setMembersExpanded）。
-   *
-   * 面板收着的时候直接跳过——看不到的东西不用查。
    */
   function scheduleMembersRefresh() {
-    if (el.membersPanel === null || el.membersPanel.hidden) return
+    if (!me) return
     if (membersRefreshTimer !== null) return
     membersRefreshTimer = setTimeout(function () {
       membersRefreshTimer = null
@@ -1591,64 +1584,17 @@
     }, 800)
   }
 
-  /**
-   * 房间菜单。列表本身是 Hugo 构建时就生成好的静态 HTML，
-   * 这里只负责开合——点房间是普通链接跳转，不归 JS 管。
-   */
-  function setRoomsExpanded(expanded) {
-    if (el.roomsPanel === null) return
-    el.roomsPanel.hidden = !expanded
-    if (el.roomsToggle !== null) {
-      el.roomsToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false')
-    }
-    if (expanded) positionPanel(el.roomsPanel, el.roomsToggle)
-  }
-
-  function setMembersExpanded(expanded) {
-    if (el.membersPanel === null) return
-    el.membersPanel.hidden = !expanded
-    if (el.membersToggle !== null) {
-      el.membersToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false')
-      // 按钮里只有一个三角，文字提示得跟着开合状态走
-      var label = expanded ? '收起成员列表' : '展开成员列表'
-      el.membersToggle.setAttribute('aria-label', label)
-      el.membersToggle.title = label
-    }
-    if (expanded) {
-      // 一次只留一张浮动卡片，避免相互遮挡。
-      setRoomsExpanded(false)
-      positionPanel(el.membersPanel, el.membersToggle)
-      // 展开时拉**全量**（不带 onlineOnly）：这是建 memberCache 的地方，
-      // 之后的 presence 刷新才能只拉 scope=online 靠这份缓存补离线名单。
-      loadMembers(false)
-    }
-  }
-
-  function positionPanel(panel, toggle) {
-    if (panel === null || toggle === null || panel.hidden) return
-    var bounds = root.getBoundingClientRect()
-    var anchor = toggle.getBoundingClientRect()
-    var width = panel.getBoundingClientRect().width
-    var minimum = Math.max(0, 12 - bounds.left)
-    var maximum = Math.max(minimum, Math.min(bounds.width - width, window.innerWidth - 12 - bounds.left - width))
-    panel.style.left = Math.max(minimum, Math.min(anchor.left - bounds.left, maximum)) + 'px'
-    panel.style.top = anchor.bottom - bounds.top + 8 + 'px'
-    panel.style.setProperty('--chat-popover-space', Math.max(80, window.innerHeight - anchor.bottom - 20) + 'px')
-  }
-
-  function positionOpenPanels() {
-    positionPanel(el.membersPanel, el.membersToggle)
-    positionPanel(el.roomsPanel, el.roomsToggle)
-  }
-
   function resetMembers() {
     fillMemberList(el.onlineList, [])
     fillMemberList(el.offlineList, [])
-    if (el.onlineCount !== null) el.onlineCount.textContent = '0'
     if (el.offlineCount !== null) el.offlineCount.textContent = '0'
     setMembersStatus('')
     // 缓存也要清：它是「上一个账号看到的名单」，留着下一个账号会看到别人的名字。
     memberCache = []
+    membersLoading = false
+    clearTimeout(membersRefreshTimer)
+    membersRefreshTimer = null
+    messageUI.refreshMembers([])
   }
 
   // --- 管理员操作：导出 / 清空 ----------------------------------------------
@@ -1754,7 +1700,8 @@
 
     // 和注销用同一套两段式确认，唯一区别是提示文字排在按钮**右边**
     // （注销是左边）。见 armDestructiveConfirm 的注释。
-    if (!armDestructiveConfirm(el.purgeButton, '确认删除？', 'right')) return
+    if (!armDestructiveConfirm(el.purgeButton, '确认清空当前房间？', 'right')) return
+    shell.closeMenus()
 
     el.purgeButton.disabled = true
     notice('正在清空…')
@@ -1806,6 +1753,8 @@
   }
 
   function handleEvent(event) {
+    if (event.type === 'avatar') return mediaUI.event(event)
+    if (event.type === 'announcement') return shell.announcement(event)
     if (event.type === 'session-revoked') {
       handleSignedOut(SESSION_REVOKED_TEXT)
       return
@@ -1813,10 +1762,13 @@
     if (event.type === 'ready') {
       setStatus(onlineStatus(event.online), 'online')
       if (videoCalls !== null) videoCalls.ready(event)
+      scheduleMembersRefresh()
       // 连上了是重连连上的话，补一次历史，把断线期间漏掉的消息找回来。
       if (pendingCatchUp) {
         pendingCatchUp = false
         catchUp()
+        mediaUI.enter()
+        shell.refresh()
       }
       return
     }
@@ -1841,7 +1793,8 @@
     }
     if (event.type === 'message') {
       var shouldStick = nearBottom()
-      insertMessage(event.message)
+      var added = insertMessage(event.message)
+      if (added && !shouldStick) messageUI.incoming(event.message)
       if (videoCalls !== null && event.message.kind !== KIND_SYSTEM && !isMediaOnly(event.message.body)) {
         videoCalls.addMessage(event.message)
       }
@@ -1850,7 +1803,9 @@
     }
     if (event.type === 'deleted') {
       var node = findByID(event.id)
+      var nextNode = node?.nextElementSibling
       if (node !== null) node.remove()
+      messageUI.removed(event.id, nextNode)
       updateEmptyMessage()
       if (videoCalls !== null) videoCalls.removeMessage(event.id)
     }
@@ -2049,10 +2004,11 @@
   // --- 登录态切换 -----------------------------------------------------------
 
   function showAuth() {
+    shell.leave()
     // 未登录只留登录/注册面板，消息区和「成员列表」开关一起收起来
     if (el.auth !== null) el.auth.hidden = false
     if (el.room !== null) el.room.hidden = true
-    if (el.membersToggle !== null) el.membersToggle.hidden = true
+    if (el.membersToggle !== null) el.membersToggle.disabled = true
     if (el.me !== null) el.me.hidden = true
     if (el.logout !== null) el.logout.hidden = true
     if (el.passwordButton !== null) el.passwordButton.hidden = true
@@ -2070,7 +2026,7 @@
     if (el.purgeButton !== null) el.purgeButton.hidden = true
     // 回到未登录：上传提示也退回那个不含数字的默认值（模板里本来就是这句）。
     // 留着上一个角色的数字，登出后鼠标划过去会看到「100 MB 以内」这种假信息。
-    if (el.upload !== null) el.upload.title = '上传图片或文件'
+    if (el.upload !== null) el.upload.title = '发送文件'
     setStatus('未登录')
   }
 
@@ -2085,14 +2041,14 @@
    */
   function syncUploadHint() {
     if (el.upload === null) return
-    el.upload.title = '上传图片或文件（' + uploadLimitMB() + ' MB 以内）'
+    el.upload.title = '发送文件（' + uploadLimitMB() + ' MB 以内）'
   }
 
   function enterRoom() {
     // 登录成功：藏掉登录/注册面板，露出消息区和成员名单
     if (el.auth !== null) el.auth.hidden = true
     if (el.room !== null) el.room.hidden = false
-    if (el.membersToggle !== null) el.membersToggle.hidden = false
+    if (el.membersToggle !== null) el.membersToggle.disabled = false
     if (el.me !== null) {
       el.me.hidden = false
       el.me.textContent = me.username
@@ -2109,8 +2065,9 @@
     // 上传上限按角色分档，提示要跟着变（数字是角色决定的，模板里写不了）
     syncUploadHint()
 
-    // 每次进房间都把成员面板收回收起态（默认折叠），要用再点开
-    setMembersExpanded(false)
+    mediaUI.enter()
+    shell.enter()
+    composer.sync()
 
     loadInitialHistory().catch(function (error) {
       notice(error.message, 'error')
@@ -2132,6 +2089,10 @@
     if (videoCalls !== null) videoCalls.leave()
     me = null
     closeSocket()
+    voice.cancel()
+    viewer.closeLightbox()
+    mediaUI.leave()
+    composer.reset()
     clearMessages()
     // 名单也要清掉：消息是上一个账号看到的，成员名单同理
     resetMembers()
@@ -2349,7 +2310,18 @@
 
   if (el.callInvite !== null) {
     el.callInvite.addEventListener('click', function () {
-      if (videoCalls !== null && videoCalls.canInvite()) videoCalls.inviteRoom()
+      if (videoCalls === null || !videoCalls.canInvite()) return
+      var domestic = el.callRoute !== null && !el.callRoute.hidden && el.callRoute.getAttribute('aria-pressed') === 'true'
+      videoCalls.inviteRoom(domestic ? 'domestic' : undefined)
+    })
+  }
+
+  if (el.callRoute !== null) {
+    el.callRoute.addEventListener('click', function () {
+      var domestic = el.callRoute.getAttribute('aria-pressed') !== 'true'
+      el.callRoute.setAttribute('aria-pressed', String(domestic))
+      var label = el.callRoute.querySelector('[data-chat-route-label]')
+      if (label) label.textContent = domestic ? '国内线路' : '自动线路'
     })
   }
 
@@ -2379,41 +2351,6 @@
 
   if (el.more !== null) {
     el.more.addEventListener('click', loadOlder)
-  }
-
-  // 「成员」按钮：点一下在折叠 / 展开之间切换（展开时顺手拉一次名单）
-  if (el.membersToggle !== null) {
-    el.membersToggle.addEventListener('click', function () {
-      if (el.membersPanel === null) return
-      setMembersExpanded(el.membersPanel.hidden)
-    })
-  }
-
-  // 「房间」菜单：和成员面板互斥，展开一个就把另一个收起来
-  if (el.roomsToggle !== null) {
-    el.roomsToggle.addEventListener('click', function () {
-      if (el.roomsPanel === null) return
-      var expanded = el.roomsPanel.hidden
-      if (expanded) setMembersExpanded(false)
-      setRoomsExpanded(expanded)
-    })
-  }
-
-  // 卡片内的离线名单和房间链接照常操作，点外部才收起。
-  document.addEventListener('pointerdown', function (event) {
-    var inside = [el.membersPanel, el.membersToggle, el.roomsPanel, el.roomsToggle].some(function (element) {
-      return element !== null && element.contains(event.target)
-    })
-    if (!inside) {
-      setMembersExpanded(false)
-      setRoomsExpanded(false)
-    }
-  })
-  window.addEventListener('resize', positionOpenPanels)
-  if (typeof ResizeObserver !== 'undefined') {
-    var panelAnchorObserver = new ResizeObserver(positionOpenPanels)
-    var bar = root.querySelector('.chat__bar')
-    if (bar !== null) panelAnchorObserver.observe(bar)
   }
 
   // 「离线」那一行本身也是折叠按钮，展开方向朝下
@@ -2484,6 +2421,8 @@
    * 是同一个坑 —— 那边当时改对了，这边漏了。
    */
   function enterPasswordPanelView() {
+    shell.leave()
+    voice.cancel()
     if (el.auth !== null) el.auth.hidden = false
     if (el.room !== null) el.room.hidden = true
     // 已登录时「登录 / 注册」两个 tab 没有意义：点进去只会看见一个
@@ -2516,6 +2455,7 @@
     setMode('login')
     if (el.auth !== null) el.auth.hidden = true
     if (el.room !== null) el.room.hidden = false
+    shell.enter()
     if (el.passwordTab !== null) el.passwordTab.hidden = false
     // 顶栏全程没动过（状态、用户名、退出按钮都还在），所以不用重建。
     // 只把焦点还回输入框，免得停在已经藏起来的表单里。
@@ -2603,27 +2543,6 @@
     el.purgeButton.addEventListener('click', purgeRoom)
   }
 
-  // 点遮罩的任意位置关掉大图
-  if (el.lightbox !== null) {
-    el.lightbox.addEventListener('click', closeLightbox)
-  }
-
-  document.addEventListener('keydown', function (event) {
-    if (event.key !== 'Escape') return
-    if (el.lightbox !== null && !el.lightbox.hidden) {
-      closeLightbox()
-      return
-    }
-    var toggle = el.membersPanel !== null && !el.membersPanel.hidden ? el.membersToggle :
-      el.roomsPanel !== null && !el.roomsPanel.hidden ? el.roomsToggle : null
-    if (toggle !== null) {
-      event.preventDefault()
-      setMembersExpanded(false)
-      setRoomsExpanded(false)
-      toggle.focus()
-    }
-  })
-
   // 从后台切回前台时，如果连接已经掉了就立刻重连，不用等退避计时器
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible' || me === null) return
@@ -2643,81 +2562,6 @@
     if (event.persisted && me !== null && socket === null) connect(true)
   })
 
-  function setupMessageResize() {
-    if (el.resize === null) return
-    var minimum = 160
-    var maximum = 1200
-    var pointer = null
-    var startY = 0
-    var startHeight = 0
-    var pinned = false
-
-    function atBottom() {
-      return el.messages.scrollHeight - el.messages.clientHeight - el.messages.scrollTop < 24
-    }
-
-    function updateValue() {
-      var height = Math.round(el.messages.getBoundingClientRect().height)
-      if (height <= 0) return
-      el.resize.setAttribute('aria-valuenow', String(height))
-      el.resize.setAttribute('aria-valuetext', height + ' 像素')
-    }
-
-    function changeHeight(height, keepBottom) {
-      el.messages.style.height = Math.max(minimum, Math.min(maximum, height)) + 'px'
-      if (keepBottom) el.messages.scrollTop = el.messages.scrollHeight
-      updateValue()
-    }
-
-    function resetHeight() {
-      var keepBottom = atBottom()
-      el.messages.style.removeProperty('height')
-      if (keepBottom) el.messages.scrollTop = el.messages.scrollHeight
-      updateValue()
-    }
-
-    el.resize.setAttribute('aria-valuemin', String(minimum))
-    el.resize.setAttribute('aria-valuemax', String(maximum))
-    el.resize.addEventListener('focus', updateValue)
-    el.resize.addEventListener('dblclick', resetHeight)
-    el.resize.addEventListener('pointerdown', function (event) {
-      if (event.button !== 0 || pointer !== null) return
-      event.preventDefault()
-      pointer = event.pointerId
-      startY = event.clientY
-      startHeight = el.messages.getBoundingClientRect().height
-      pinned = atBottom()
-      el.resize.setPointerCapture(pointer)
-      el.resize.focus({ preventScroll: true })
-    })
-    el.resize.addEventListener('pointermove', function (event) {
-      if (pointer !== event.pointerId) return
-      changeHeight(startHeight + event.clientY - startY, pinned)
-    })
-    function endDrag(event) {
-      if (pointer !== event.pointerId) return
-      pointer = null
-      if (el.resize.hasPointerCapture(event.pointerId)) el.resize.releasePointerCapture(event.pointerId)
-    }
-    el.resize.addEventListener('pointerup', endDrag)
-    el.resize.addEventListener('pointercancel', endDrag)
-    el.resize.addEventListener('lostpointercapture', function () { pointer = null })
-    el.resize.addEventListener('keydown', function (event) {
-      if (event.key === 'Home') {
-        event.preventDefault()
-        resetHeight()
-      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-        event.preventDefault()
-        var step = event.key === 'ArrowDown' ? 16 : -16
-        changeHeight(el.messages.getBoundingClientRect().height + step, atBottom())
-      }
-    })
-    if ('ResizeObserver' in window) {
-      new ResizeObserver(updateValue).observe(el.messages)
-    }
-  }
-
-  setupMessageResize()
   setMode('login')
   boot()
 })()

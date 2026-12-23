@@ -28,6 +28,7 @@
     const control = (name) => panel.querySelector('[data-call-' + name + ']')
     const ui = {
       mic: control('mic'), micToggle: control('mic-toggle'), remote: control('remote'),
+      quickMic: control('quick-mic'),
       playbackToggle: control('playback-toggle'), input: control('audio-input'),
       output: control('audio-output'), refresh: control('audio-refresh'),
       outputPicker: control('audio-output-picker'), outputHint: control('audio-output-hint'),
@@ -52,6 +53,9 @@
       const muted = state.inputMuted
       const label = muted ? '音频设置（麦克风已静音）' : '音频设置'
       ui.mic.toggleAttribute('data-media-off', muted)
+      ui.quickMic.disabled = !state.sender
+      ui.quickMic.setAttribute('aria-pressed', String(muted))
+      ui.quickMic.title = muted ? '取消静音' : '麦克风静音'
       ui.mic.title = `${label}，长按或右键切换麦克风`
       ui.mic.setAttribute('aria-label', label)
       ui.micToggle.disabled = !state.sender

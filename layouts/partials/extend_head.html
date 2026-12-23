@@ -1,3 +1,13 @@
+
+{{- if eq .Layout "chat" -}}
+  {{- $ui := resources.Concat "css/chat-ui.css" (slice
+    (resources.Get "css/chat/shell.css")
+    (resources.Get "css/chat/media.css")
+    (resources.Get "css/chat/messages.css")
+    (resources.Get "css/chat/composer.css")
+  ) | minify | fingerprint -}}
+  <link rel="stylesheet" href="{{ $ui.RelPermalink }}">
+{{- end -}}
 {{- if .Site.Params.vercount.enable -}}
   {{- $views := resources.Get "js/page-views.js" | minify | fingerprint }}
   <script defer src="{{ $views.RelPermalink }}" data-page-views

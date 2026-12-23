@@ -1,0 +1,15 @@
+.chat { --avatar-size: 38px; }
+.chat__avatar { width: var(--avatar-size); height: var(--avatar-size); flex: 0 0 var(--avatar-size); border-radius: 10px; overflow: hidden; display: grid; place-items: center; }
+.chat__avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.chat__avatar span { width: 100%; height: 100%; display: grid; place-items: center; border-radius: inherit; font-weight: 650; }
+.chat__avatar span[data-color="0"] { background:#f2d5cf; color:#7b3e36; }
+.chat__avatar span[data-color="1"] { background:#d9e7f5; color:#355a80; }
+.chat__avatar span[data-color="2"] { background:#e3ddf3; color:#594879; }
+.chat__avatar span[data-color="3"] { background:#d9ecdf; color:#356548; }
+.chat__avatar span[data-color="4"] { background:#f3e6c9; color:#765b24; }
+.chat__avatar span[data-color="5"] { background:#d8e9e8; color:#356563; }
+.chat__lightbox { position:fixed; inset:0; z-index:10000; display:grid; place-items:center; overflow:hidden; background:rgba(0,0,0,.94); }
+.chat__lightbox[hidden] { display:none; }
+.chat__lightbox-image { max-width:94vw; max-height:92vh; object-fit:contain; border:0; border-radius:0; box-shadow:none; touch-action:none; user-select:none; cursor:grab; }
+.chat__viewer-controls { position:absolute; right:18px; top:18px; display:flex; gap:8px; }
+.chat__viewer-controls button { width:42px; height:42px; border:1px solid #ffffff55; border-radius:50%; color:#fff; background:#222a; font-size:24px; cursor:pointer; }
