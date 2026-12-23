@@ -12,6 +12,29 @@
   let active = false, drawer = false, current = {body: '', updatedAt: -1}, dismissed = -1
   let opener = null
 
+  // 触屏可能等到抬手才触发 :active。只同步视觉状态，点击和滚动仍交给浏览器。
+  let pressed = null
+  function releasePress() {
+    pressed?.button.classList.remove('is-touch-pressed')
+    pressed = null
+  }
+  document.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.pointerType === 'mouse') return
+    releasePress()
+    const button = e.target.closest('button:enabled')
+    if (!button || !(root.contains(button) || bar.contains(button))) return
+    pressed = {button, id:e.pointerId, x:e.clientX, y:e.clientY}
+    button.classList.add('is-touch-pressed')
+  }, true)
+  document.addEventListener('pointermove', e => {
+    if (pressed?.id === e.pointerId && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > 10) releasePress()
+  }, {passive:true, capture:true})
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+    document.addEventListener(type, e => { if (pressed?.id === e.pointerId) releasePress() }, true)
+  }
+  window.addEventListener('blur', releasePress)
+  document.addEventListener('visibilitychange', releasePress)
+
   function layout() {
     const mobile = narrow.matches
     const host = mobile && logo ? logo : active ? $('room') : root

@@ -155,11 +155,11 @@ body:has(.chat-page) :is(.logo,#menu) { margin: 0; }
     background: color-mix(in srgb, var(--primary) 6%, transparent);
   }
 }
-:is(.chat__bar,.chat__panel-head,.chat__member,.chat__settings-menu,.chat__announcement,.chat__bulletin,.chat__message-actions,.chat__mentions,.chat__stickers) button:active:not(:disabled),
-.chat__profile:active, .chat .chat__more:active, .chat__jump:active {
+:is(.chat__bar,.chat__panel-head,.chat__member,.chat__settings-menu,.chat__announcement,.chat__bulletin,.chat__message-actions,.chat__mentions,.chat__stickers) button:is(:active,.is-touch-pressed):not(:disabled),
+.chat__profile:is(:active,.is-touch-pressed), .chat .chat__more:is(:active,.is-touch-pressed), .chat__jump:is(:active,.is-touch-pressed) {
   background: color-mix(in srgb, var(--primary) 13%, transparent);
 }
-:is(.chat__call,.chat__dialog,.chat__viewer-controls,.chat__auth) button:active:not(:disabled) { filter: brightness(.82); }
+:is(.chat__call,.chat__dialog,.chat__viewer-controls,.chat__auth) button:is(:active,.is-touch-pressed):not(:disabled) { filter: brightness(.82); }
 @media (max-width: 800px) {
   body:has(.chat-page) { --chat-width: 100%; }
   body:has(.chat-page) .nav { height: 56px; padding: 0 14px; flex-wrap: nowrap; line-height: 56px; gap: 8px; }

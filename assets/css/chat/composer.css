@@ -75,7 +75,7 @@
 }
 
 .chat__tool:disabled { opacity: 0.45; cursor: default; }
-.chat__tool:active:not(:disabled) { background: var(--compose-active); }
+.chat__tool:is(:active,.is-touch-pressed):not(:disabled) { background: var(--compose-active); }
 .chat__tool[aria-expanded="true"] { background: var(--chat-surface); color: var(--compose-blue); }
 .chat__tool[aria-pressed="true"] { color: var(--compose-blue); }
 .chat__tool[data-chat-plus], .chat__tool span { display: none; }
@@ -133,7 +133,7 @@
 }
 
 .chat__composer [data-chat-send]:hover:not(:disabled) { opacity: 1; background: #296ddd; }
-.chat__composer [data-chat-send]:active:not(:disabled) { background: #1d5dc7; }
+.chat__composer [data-chat-send]:is(:active,.is-touch-pressed):not(:disabled) { background: #1d5dc7; }
 
 .chat__stickers {
   position: absolute;
@@ -220,7 +220,7 @@
   .chat__composer :is([data-chat-plus],[data-chat-send]) { grid-column: 4; }
   .chat__tool svg { width: 24px; height: 24px; }
   .chat__tool[data-chat-voice] { order: 1; }
-  .chat__tool[data-chat-voice][aria-pressed="false"]:active { background: var(--compose-active); }
+  .chat__tool[data-chat-voice][aria-pressed="false"]:is(:active,.is-touch-pressed) { background: var(--compose-active); }
   .chat .chat__room > .chat__composer textarea {
     order: 2;
     min-height: 40px;
@@ -276,8 +276,8 @@
     transition: background-color 100ms;
   }
   .chat__more-tools [data-chat-call-route][aria-pressed="true"] svg { color: var(--compose-blue); }
-  .chat__more-tools button.chat__tool:active:not(:disabled) { background: none; }
-  .chat__more-tools button.chat__tool:active:not(:disabled) svg { background: var(--compose-active); }
+  .chat__more-tools button.chat__tool:is(:active,.is-touch-pressed):not(:disabled) { background: none; }
+  .chat__more-tools button.chat__tool:is(:active,.is-touch-pressed):not(:disabled) svg { background: var(--compose-active); }
   .chat__stickers { inset-inline-start: auto; right: 4px; width: min(378px, calc(100% - 8px)); }
 }
 @media (max-width: 800px) and (hover:hover) {
