@@ -51,6 +51,7 @@
   (resources.Get "js/chat-call-layout.js")
   (resources.Get "js/chat-call-audio.js")
   (resources.Get "js/chat-call-camera.js")
+  (resources.Get "js/chat-call-network.js")
   (resources.Get "js/chat-call-peer.js")
   (resources.Get "js/chat-call.js")
   (resources.Get "js/chat-viewer.js")
@@ -242,6 +243,7 @@
       <div class="chat__call-heading">
         <strong data-call-peer></strong>
         <span data-call-status role="status"></span>
+        <span class="chat__call-path" data-call-path hidden></span>
       </div>
       <div class="chat__call-stage" data-call-stage hidden>
         <video class="chat__call-feed" data-call-remote autoplay playsinline disablepictureinpicture disableremoteplayback
@@ -256,16 +258,18 @@
         <p class="chat__call-play-hint" data-call-play-hint role="status" hidden>点按主画面播放通话</p>
         <div class="chat__call-preview" id="chat-call-preview" data-call-preview role="region" aria-label="通话预览" hidden>
           <div class="chat__call-quality" data-call-quality-panel hidden>
+            <div class="chat__call-stats" data-call-stats></div>
             <div class="chat__call-quality-options" role="group" aria-label="画质">
-              <button class="chat__call-quality-option" type="button" data-call-resolution="1080p" aria-pressed="false">1080p</button>
-              <button class="chat__call-quality-option" type="button" data-call-resolution="720p" aria-pressed="true">720p</button>
+              <button class="chat__call-quality-option" type="button" data-call-resolution="1440p" aria-pressed="false">1440p</button>
+              <button class="chat__call-quality-option" type="button" data-call-resolution="1080p" aria-pressed="true">1080p</button>
+              <button class="chat__call-quality-option" type="button" data-call-resolution="720p" aria-pressed="false">720p</button>
               <button class="chat__call-quality-option" type="button" data-call-resolution="480p" aria-pressed="false">480p</button>
             </div>
             <div class="chat__call-quality-options" role="group" aria-label="画面比例和视频码率">
               <button class="chat__call-quality-option" type="button" data-call-ratio="16:9" aria-pressed="true">16:9</button>
               <button class="chat__call-quality-option" type="button" data-call-ratio="4:3" aria-pressed="false">4:3</button>
               <button class="chat__call-bitrate" type="button" data-call-bitrate
-                      aria-label="切换视频发送码率上限" aria-disabled="true">—</button>
+                      title="切换视频发送码率上限" aria-label="切换视频发送码率上限" aria-disabled="true">—</button>
             </div>
           </div>
           <div class="chat__call-camera-options chat__call-quality-options" data-call-camera-panel hidden>

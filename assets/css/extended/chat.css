@@ -95,6 +95,25 @@ body:has(.chat-page) {
   font-size: 0.87rem;
 }
 
+.chat__call-path {
+  margin-inline-start: auto;
+  color: var(--secondary);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat__call-stats {
+  font-size: 0.8rem;
+  color: #d5d7dd;
+  text-align: center;
+  margin-bottom: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat__call-quality-options:has([data-call-resolution]) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .chat__call-stage {
   position: relative;
   overflow: hidden;

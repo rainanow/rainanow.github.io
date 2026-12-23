@@ -53,8 +53,10 @@
       cameraMirror: control('camera-mirror'),
       main: control('main'), playHint: control('play-hint'),
       bitrate: control('bitrate'),
+      path: control('path'), stats: control('stats'),
     }
     let available = false
+    let canRestart = false
     let domesticTurn = false
     let call = null
     let accessExpiresAt = 0
@@ -132,6 +134,8 @@
         : call.peerReconnecting ? '对方正在重新连接…'
           : call.mediaInterrupted ? '音视频连接正在恢复…' : labels[call.phase]
       ui.status.textContent = status + (call.domesticRelay ? ' · 国内线路' : '')
+      ui.path.hidden = call.phase !== 'active' || !!call.mediaInterrupted || !!call.localReconnecting || !!call.peerReconnecting
+      if (call.phase !== 'active') ui.path.textContent = ui.stats.textContent = ''
       const inMedia = call.pc != null
       ui.stage.hidden = !call.local && !inMedia
       ui.remote.hidden = !inMedia
@@ -164,6 +168,7 @@
       clearTimeout(current.reconnectTimer)
       clearTimeout(current.foregroundTimer)
       clearInterval(current.monitor)
+      clearInterval(current.statsTimer)
       audio.stop()
       peerConnection.stop(current)
       camera.stop(current)
@@ -343,6 +348,7 @@
         return
       }
       if (event.action === 'available') {
+        canRestart = event.iceRestart === true
         setAvailable(true, event.domesticTurn === true)
         if (current?.localReconnecting) {
           send('resume', { callId: current.id, resumeToken: current.resumeToken })
@@ -389,6 +395,7 @@
           if (event.peer) current.peer = event.peer
           current.phase = 'connecting'
           current.role = event.role
+          current.offerRestart = canRestart
           current.resumeToken = event.resumeToken
           deadline(current, event.expiresAt, endText['connection-timeout'], 46_000)
           current.media ??= camera.capture(current)
@@ -399,6 +406,7 @@
           peerConnection.negotiate(current)
           break
         case 'active':
+          current.canRestart = event.iceRestart === true
           current.phase = 'active'
           current.lastStatus = Date.now()
           clearTimeout(current.deadline)
@@ -406,6 +414,8 @@
           current.monitor = setInterval(check, 5000)
           render()
           camera.startBitrate(current)
+          window.yuloCallNetwork.watch(current, getCall, camera, ui)
+          void window.yuloCallNetwork.prioritizeAudio(current.audioSender)
           break
         case 'status':
         case 'resumed':

@@ -3,12 +3,11 @@
 
   // 本地采集、摄像头切换、镜像和画质。通话对象由主控制器持有。
   // 每次异步操作结束都要核对 getCall()，避免旧通话的结果影响下一通。
-  const resolutions = new Map([['1080p', 1080], ['720p', 720], ['480p', 480]])
+  const resolutions = new Map([['1440p', 1440], ['1080p', 1080], ['720p', 720], ['480p', 480]])
   const aspectRatios = new Map([['16:9', 16 / 9], ['4:3', 4 / 3]])
-  const defaultQuality = { resolution: '720p', ratio: '16:9' }
-  const minBitrateMbps = 1
-  const maxBitrateMbps = 5
-  const defaultBitrateMbps = 2
+  const defaultQuality = { resolution: '1080p', ratio: '16:9' }
+  const directRates = { '1440p': 12, '1080p': 8, '720p': 4, '480p': 2 }
+  const relayRate = 2.4
   const cameraRetryDelay = 400
   const cameraNames = { user: '前摄', environment: '后摄' }
 
@@ -20,6 +19,7 @@
       width: { ideal: Math.round(height * ratio / 2) * 2 },
       height: { ideal: height },
       aspectRatio: { ideal: ratio },
+      frameRate: { ideal: 30, max: 30 },
     }
     if (navigator.mediaDevices.getSupportedConstraints?.()?.resizeMode) {
       constraints.resizeMode = { ideal: 'crop-and-scale' }
@@ -38,7 +38,7 @@
       const height = Math.min(limits.width, limits.height)
       constraints.width = { ideal: Math.min(width, constraints.width.ideal), max: width }
       constraints.height = { ideal: Math.min(height, constraints.height.ideal), max: height }
-      if (limits.frameRate > 0) constraints.frameRate = { max: limits.frameRate }
+      if (limits.frameRate > 0) constraints.frameRate = { max: Math.min(30, limits.frameRate) }
     }
     return constraints
   }
@@ -79,14 +79,14 @@
     return typeof sender?.getParameters === 'function' && typeof sender.setParameters === 'function'
   }
 
-  async function applyBitrate(sender, mbps) {
+  async function applyBitrate(sender, mbps, scale) {
     try {
       const parameters = sender.getParameters()
       const encoding = parameters.encodings?.[0]
       if (!encoding) return false
       const maxBitrate = mbps * 1_000_000
-      if (encoding.maxBitrate === maxBitrate) return true
       encoding.maxBitrate = maxBitrate
+      if (scale !== 1 || encoding.scaleResolutionDownBy != null) encoding.scaleResolutionDownBy = scale
       await sender.setParameters(parameters)
       return sender.getParameters().encodings?.[0]?.maxBitrate === maxBitrate
     } catch {
@@ -269,7 +269,7 @@
 
     function renderBitrate(current) {
       const mbps = current.bitrateMbps
-      const value = mbps === undefined ? '—' : `${mbps}M`
+      const value = mbps === undefined ? '—' : `上限 ${mbps}M`
       if (ui.bitrate.textContent !== value) {
         ui.bitrate.textContent = value
         ui.bitrate.setAttribute('aria-label', mbps === undefined ? '切换视频发送码率上限'
@@ -281,29 +281,52 @@
 
     async function setBitrate(current, mbps, manual = false) {
       if (current.bitrateUpdate || !supportsBitrate(current.videoSender)) return
-      current.bitrateUpdate = applyBitrate(current.videoSender, mbps)
+      const settings = current.videoSender.track?.getSettings?.()
+      const shortSide = Math.min(settings?.width || 0, settings?.height || 0)
+      const scale = current.path === 'relay' ? Math.max(1, shortSide / 720) : 1
+      current.bitrateUpdate = applyBitrate(current.videoSender, mbps, scale)
+        .then(ok => !ok && scale > 1 ? applyBitrate(current.videoSender, mbps, 1) : ok)
       renderBitrate(current)
       const applied = await current.bitrateUpdate
       current.bitrateUpdate = null
       if (getCall() !== current) return false
-      if (applied) current.bitrateMbps = mbps
-      else if (manual) notice('无法调整视频发送码率', 'error')
+      if (applied) {
+        current.bitrateMbps = mbps
+        if (manual) current.manualRate = mbps
+      } else if (manual) notice('无法调整视频发送码率', 'error')
       renderBitrate(current)
+      // 首次检测线路可能与初始限速重叠。立即应用最新线路，避免等下次采样。
+      if (current.rateDirty) updatePath(current, current.path)
       return applied
     }
 
     function cycleBitrate() {
       const current = getCall()
-      if (current?.phase !== 'active' || current.changingCamera) return
-      const limit = current.maxBitrateMbps ?? maxBitrateMbps
+      if (current?.phase !== 'active' || current.changingCamera || current.bitrateUpdate) return
+      const limit = current.path === 'direct' ? 12 : current.relayLimit
       const mbps = current.bitrateMbps
-      const next = mbps === undefined ? initialBitrate(current)
-        : mbps >= limit ? minBitrateMbps : Math.min(Math.floor(mbps) + 1, limit)
+      const next = mbps === undefined ? initialBitrate(current) : mbps >= limit ? 1
+        : Math.min([1,2,3,4,6,8,12].find(n => n > mbps) ?? limit, limit)
       void setBitrate(current, next, true)
     }
 
     function initialBitrate(current) {
-      return current.maxBitrateMbps ?? defaultBitrateMbps
+      const rate = current.manualRate ?? directRates[current.quality.resolution]
+      return current.path === 'direct' ? rate : Math.min(rate, current.relayLimit)
+    }
+
+    function updatePath(current, path) {
+      if (current.domesticRelay) path = 'relay'
+      if (path !== current.path) {
+        current.path = path
+        current.rateDirty = true
+      }
+      if (current.rateDirty && !current.changingCamera && !current.bitrateUpdate && supportsBitrate(current.videoSender)) {
+        current.rateDirty = false
+        void setBitrate(current, initialBitrate(current)).then(ok => {
+          if (!ok) current.rateDirty = true
+        })
+      }
     }
 
     function canOpenCamera(current) {
@@ -365,7 +388,7 @@
         opened = await attachCamera(current, selection, previousSettings)
       }
       if (!opened || getCall() !== current) return false
-      const mbps = current.bitrateMbps ?? (current.phase === 'active' ? initialBitrate(current) : undefined)
+      const mbps = current.phase === 'active' ? initialBitrate(current) : undefined
       if (mbps !== undefined) {
         const applied = await setBitrate(current, mbps)
         if (!applied && getCall() === current) current.bitrateMbps = undefined
@@ -441,12 +464,14 @@
       const current = getCall()
       if (current?.phase !== 'active' || current.changingCamera) return
       const previous = current.quality
+      const previousRate = current.manualRate
       const { callResolution, callRatio } = event.currentTarget.dataset
       const next = { resolution: callResolution ?? previous.resolution, ratio: callRatio ?? previous.ratio }
       if (!resolutions.has(next.resolution) || !aspectRatios.has(next.ratio)) return
       if (next.resolution === previous.resolution && next.ratio === previous.ratio) return
 
       current.quality = next
+      if (callResolution) current.manualRate = undefined
       const track = current.local.getVideoTracks()[0]
       if (!current.cameraEnabled || track?.readyState !== 'live') return renderQuality(current)
 
@@ -457,9 +482,15 @@
         if (current.cameraDevice) current.cameraDevice.settings = track.getSettings?.() ?? {}
       } catch {
         current.quality = previous
+        current.manualRate = previousRate
+        if (getCall() === current) notice('设备无法应用该画质，已恢复原设置', 'error')
       } finally {
         current.changingCamera = false
-        if (getCall() === current) render()
+        if (getCall() === current) {
+          current.rateDirty = true
+          updatePath(current, current.path)
+          render()
+        }
       }
     }
 
@@ -480,13 +511,13 @@
       current.cameraMirror = false
       current.cameraIds = {}
       current.quality = defaultQuality
+      current.relayLimit = relayRate
     }
 
     function configureRelay(current, limit) {
       const mbps = limit / 1_000_000
-      if (Number.isInteger(limit) && mbps >= minBitrateMbps && mbps <= maxBitrateMbps) {
-        current.maxBitrateMbps = mbps
-      }
+      current.path = 'relay'
+      if (Number.isInteger(limit) && mbps >= 1) current.relayLimit = Math.min(mbps, relayRate)
     }
 
     function startBitrate(current) {
@@ -511,7 +542,7 @@
     }
 
     return {
-      initialize, capture, playLocal, update, stop, configureRelay, startBitrate,
+      initialize, capture, playLocal, update, stop, configureRelay, startBitrate, updatePath,
       toggleCamera, refreshCameraSupport, publishMirror, bindDisplayChannel,
       recover: current => changeCamera(current, 'recover'),
     }

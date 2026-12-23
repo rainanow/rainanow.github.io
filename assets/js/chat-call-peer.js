@@ -6,6 +6,7 @@
   const retryableIceErrors = new Set(['TypeError', 'NetworkError', 'AbortError', 'TimeoutError'])
   const displayChannelLabel = 'chat-call-display-v1'
   const mediaGraceMs = 10_000
+  const restartInterval = 8000
 
   window.createYuloCallPeer = function ({
     getCall, api, room, send, finish, render, endText, remoteVideo, playRemote, audio, camera,
@@ -22,6 +23,39 @@
       current.connectedSent = send('connected', { callId: current.id })
     }
 
+    // 短暂抖动先等浏览器恢复。信令恢复后才交换新地址，不重新打开设备。
+    function recover(current) {
+      if (getCall() !== current || !current.mediaInterrupted) return
+      current.mediaTimer = undefined
+      if (current.pc.connectionState === 'connected') return connectionChanged(current)
+      if (document.visibilityState === 'hidden') return
+      if (current.localReconnecting || current.peerReconnecting) {
+        current.mediaTimer = setTimeout(() => recover(current), 1000)
+        return
+      }
+      if (!current.canRestart || (current.attempts ?? 0) >= 2) return failMedia(current, endText['media-error'])
+      current.attempts = (current.attempts ?? 0) + 1
+      current.mediaTimer = setTimeout(() => recover(current), restartInterval)
+      if (current.role === 'caller') restart(current)
+      else send('restart', { callId: current.id }, 'webrtc')
+    }
+
+    function restart(current) {
+      if (!current.canRestart || current.role !== 'caller' || current.phase !== 'active' ||
+          Date.now() - (current.restartAt ?? 0) < 2500) return
+      current.restartAt = Date.now()
+      queueSignal(current, async () => {
+        // 上次的 answer 在切网时可能丢失，先撤销悬空的本地提议。
+        if (current.pc.signalingState === 'have-local-offer') {
+          await current.pc.setLocalDescription({ type: 'rollback' })
+        }
+        if (getCall() !== current || current.pc.signalingState !== 'stable') return
+        current.generation = (current.generation ?? 0) + 1
+        current.earlyIce = []
+        await localDescription(current, 'offer')
+      })
+    }
+
     function connectionChanged(current) {
       if (getCall() !== current) return
       const status = current.pc.connectionState
@@ -29,21 +63,19 @@
         clearTimeout(current.mediaTimer)
         current.mediaTimer = undefined
         current.mediaInterrupted = false
+        current.attempts = 0
         reportConnected(current)
         render()
         camera.publishMirror(current, true)
-      } else if (status === 'failed') {
-        failMedia(current, endText['media-error'])
-      } else if (status === 'disconnected' && current.mediaTimer === undefined) {
+      } else if (status === 'failed' || status === 'disconnected') {
+        if (status === 'failed' && !current.canRestart) return failMedia(current, endText['media-error'])
+        if (current.mediaTimer !== undefined) return
         current.mediaInterrupted = true
+        if (current.phase === 'active') camera.updatePath(current, 'unknown')
         render()
         if (document.visibilityState === 'hidden') return
-        current.mediaTimer = setTimeout(() => {
-          current.mediaTimer = undefined
-          if (document.visibilityState !== 'hidden' && current.pc.connectionState === 'disconnected') {
-            failMedia(current, endText['media-error'])
-          }
-        }, mediaGraceMs)
+        const wait = !current.canRestart ? mediaGraceMs : status === 'failed' ? 0 : 2500
+        current.mediaTimer = setTimeout(() => recover(current), wait)
       }
     }
 
@@ -111,7 +143,10 @@
         }
         pc.onicecandidate = (event) => {
           if (getCall() === current && event.candidate?.candidate) {
-            send('ice', { callId: current.id, candidate: event.candidate.toJSON() }, 'webrtc')
+            const candidate = event.candidate.toJSON()
+            if (current.generation && candidate.usernameFragment &&
+                !pc.localDescription?.sdp.includes('a=ice-ufrag:' + candidate.usernameFragment)) return
+            send('ice', { callId: current.id, generation: current.generation, candidate }, 'webrtc')
           }
         }
         pc.onconnectionstatechange = () => connectionChanged(current)
@@ -122,6 +157,8 @@
           if (track.kind === 'video') current.videoSender = sender
           else if (track.kind === 'audio') audioSender = sender
         }
+        current.audioSender = audioSender
+        window.yuloCallNetwork.preferH264(pc)
         try { audio.start(stream, audioSender) } catch { /* Device controls are optional to the call. */ }
         // 首轮协商时一并创建镜像状态通道，失败不影响音视频。
         try {
@@ -134,7 +171,7 @@
             }
           }
         } catch { /* The display channel is optional to the call. */ }
-        if (!send('media-ready', { callId: current.id })) {
+        if (!send('media-ready', { callId: current.id, iceRestart: current.offerRestart || undefined })) {
           return failMedia(current, endText.disconnected)
         }
         render()
@@ -147,16 +184,22 @@
     function queueSignal(current, operation) {
       current.signalQueue = current.signalQueue.then(async () => {
         if (getCall() === current) await operation()
-      }).catch(() => failMedia(current, endText['media-error']))
+      }).catch(() => {
+        if (getCall() !== current) return
+        if (!current.generation) return failMedia(current, endText['media-error'])
+        connectionChanged(current)
+      })
     }
 
     async function localDescription(current, action) {
       const pc = current.pc
-      const description = action === 'offer' ? await pc.createOffer() : await pc.createAnswer()
+      const description = action === 'offer'
+        ? await pc.createOffer(current.generation ? { iceRestart: true } : undefined)
+        : await pc.createAnswer()
       if (getCall() !== current) return
       await pc.setLocalDescription(description)
       if (getCall() !== current) return
-      if (!send(action, { callId: current.id, sdp: pc.localDescription.sdp }, 'webrtc')) {
+      if (!send(action, { callId: current.id, generation: current.generation, sdp: pc.localDescription.sdp }, 'webrtc')) {
         throw new Error('signaling unavailable')
       }
       current.descriptionSent = true
@@ -165,10 +208,16 @@
 
     function remoteSignal(current, event) {
       if (!current.pc) return
+      if (event.action === 'restart') return restart(current)
       queueSignal(current, async () => {
         const pc = current.pc
+        if (event.action === 'offer' && event.generation) {
+          if (!current.canRestart || current.role !== 'callee' || event.generation <= (current.generation ?? 0)) return
+          current.generation = event.generation
+          current.earlyIce = []
+        } else if (event.generation !== current.generation) return
         if (event.action === 'ice') {
-          if (pc.remoteDescription) await pc.addIceCandidate(event.candidate)
+          if (pc.remoteDescription && pc.signalingState !== 'have-local-offer') await pc.addIceCandidate(event.candidate)
           else if (current.earlyIce.length < 96) current.earlyIce.push(event.candidate)
           return
         }
@@ -187,10 +236,9 @@
     }
 
     function foreground(current) {
-      if (current.pc.connectionState !== 'disconnected') return
-      clearTimeout(current.mediaTimer)
-      current.mediaTimer = undefined
-      connectionChanged(current)
+      if (current.mediaTimer !== undefined) return
+      if (current.mediaInterrupted && current.pc.connectionState === 'connecting') recover(current)
+      else if (current.mediaInterrupted || current.pc.connectionState !== 'connected') connectionChanged(current)
     }
 
     function stop(current) {
