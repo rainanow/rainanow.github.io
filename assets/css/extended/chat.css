@@ -1055,40 +1055,6 @@ body:has(.chat__room.is-call-expanded) > .header {
   border-radius: var(--radius, 6px);
 }
 
-/*
- * 管理员专属的单图标按钮（导出 / 清空）。和上面两个开关一样是「轻操作」的体量：
- * 没有边框、没有底色，就是个能点的图标。
- */
-.chat__icon-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  appearance: none;
-  border: none;
-  background: none;
-  padding: 0.15rem;
-  border-radius: 4px;
-  color: var(--secondary, #6b7280);
-  cursor: pointer;
-  transition: color 0.12s ease;
-}
-
-.chat__icon-button:hover:not(:disabled) {
-  color: var(--primary, #111827);
-}
-
-/* 清空是破坏性操作，悬停时给红色，让人在点下去之前就掂量一下 */
-.chat__icon-button--danger:hover:not(:disabled) {
-  color: #ef4444;
-}
-
-.chat__icon-button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-/* 按钮下方的浮动卡片，不占聊天区的布局空间；长名单在卡片内滚动。 */
-.chat__members-panel,
 .chat__rooms-panel {
   position: absolute;
   z-index: 20;
@@ -1114,58 +1080,6 @@ body:has(.chat__room.is-call-expanded) > .header {
 .chat__members-status[data-kind="error"] {
   color: #ef4444;
 }
-
-/*
- * 「在线」组和「离线」组之间那道缝。
- *
- * 它容易和行距混淆：看起来像「某一行上下留白特别大」，其实是两个分组的分界。
- *
- * 定在 0.15rem：比列表内部的行距（0.08rem）略大一点点。
- * 归零的话「离线 18」会贴得比列表项之间还紧，看着像同一条列表的延续；
- * 再放大又会回到「某一行上下特别空」的观感。这个值是试出来的。
- */
-.chat__members-group + .chat__members-group {
-  margin-top: 0.15rem;
-}
-
-.chat__members-title {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--secondary, #6b7280);
-}
-
-/* 离线那一行的标题本身就是折叠按钮 */
-.chat__members-title--toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  width: 100%;
-  appearance: none;
-  border: none;
-  background: none;
-  padding: 0;
-  font: inherit;
-  font-size: 0.75rem;
-  color: var(--secondary, #6b7280);
-  cursor: pointer;
-}
-
-/* 折叠箭头，展开时翻过来 */
-.chat__members-caret {
-  width: 0;
-  height: 0;
-  border-left: 4px solid transparent;
-  border-right: 4px solid transparent;
-  border-top: 5px solid currentColor;
-  transition: transform 0.15s ease;
-}
-
-/* 展开时三角翻过来：朝下＝还能拉开，朝上＝点一下收回去 */
-.chat__members-title--toggle[aria-expanded="true"] .chat__members-caret {
-  transform: rotate(180deg);
-}
-
-/* --- 房间菜单 --- */
 
 .chat__rooms-title {
   margin: 0;
@@ -1218,119 +1132,6 @@ body:has(.chat__room.is-call-expanded) > .header {
   color: var(--secondary, #6b7280);
 }
 
-/* 一人一行，和「在线 3」这个标题对齐成一列。
-   行距 0.15 → 0.08rem；标题与列表之间 0.35 → 0.18rem（都再收了一半） */
-.chat__members-list {
-  list-style: none;
-  margin: 0.18rem 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.08rem;
-}
-
-.chat__member {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  /* 面板从正文继承了 line-height: 1.6，对一行一个的名单来说太松了 */
-  line-height: 1.35;
-  color: var(--content, #374151);
-  overflow-wrap: anywhere;
-}
-
-/* 名字前面那个小圆点：在线绿、离线灰 */
-.chat__member::before {
-  content: "";
-  flex: none;
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 50%;
-  background: var(--border, #d1d5db);
-}
-
-.chat__member.is-online::before {
-  background: #22c55e;
-}
-
-.chat__member.is-me {
-  font-weight: 600;
-  color: var(--primary, #111827);
-}
-
-/*
- * 成员行的次要信息：「上次在线」和禁言标签。
- *
- * 靠 DOM 顺序紧贴名字右边（不是绝对定位），所以它天然跟在名字后面，
- * 名字长了会挤到换行而不是互相压住。
- */
-.chat__member-name {
-  min-width: 0;
-}
-
-.chat__member-seen {
-  flex: none;
-  font-size: 0.78em;
-  /* 比名字淡一档。不用 opacity：那会让 emoji 之类的彩色字形也一起变淡，
-     在深色模式下会糊掉。用颜色本身调浅更可控。 */
-  color: var(--secondary, #9ca3af);
-  white-space: nowrap;
-}
-
-.chat__member-muted {
-  flex: none;
-  font-size: 0.78em;
-  color: #b45309;
-  background: rgba(180, 83, 9, 0.1);
-  border-radius: 3px;
-  padding: 0 0.3em;
-  white-space: nowrap;
-}
-
-@media (prefers-color-scheme: dark) {
-  .chat__member-muted {
-    color: #f59e0b;
-    background: rgba(245, 158, 11, 0.16);
-  }
-}
-
-/* 管理员操作区：靠右贴边。普通用户没有这个元素，所以不会多出空白。 */
-.chat__member-actions {
-  margin-left: auto;
-  padding-left: 0.35rem;
-  display: inline-flex;
-  gap: 0.15rem;
-  flex: none;
-}
-
-.chat__member-action {
-  appearance: none;
-  border: none;
-  background: none;
-  padding: 0.2rem;
-  line-height: 0;
-  border-radius: 4px;
-  color: var(--secondary, #9ca3af);
-  cursor: pointer;
-}
-
-.chat__member-action:hover {
-  color: var(--primary, #111827);
-  background: rgba(0, 0, 0, 0.05);
-}
-
-.chat__member-action--danger:hover {
-  color: #dc2626;
-  background: rgba(220, 38, 38, 0.08);
-}
-
-@media (prefers-color-scheme: dark) {
-  .chat__member-action:hover {
-    background: rgba(255, 255, 255, 0.08);
-  }
-}
-
-
 /* --- 输入区 --- */
 
 .chat__composer textarea {
@@ -1354,29 +1155,6 @@ body:has(.chat__room.is-call-expanded) > .header {
   outline-offset: 1px;
 }
 
-
-/* 状态栏里那个改密码的小图标按钮，和「退出」并排但视觉上更轻 */
-.chat__icon-button {
-  appearance: none;
-  border: none;
-  background: none;
-  padding: 0.25rem;
-  line-height: 0;
-  border-radius: 4px;
-  color: var(--secondary, #6b7280);
-  cursor: pointer;
-}
-
-.chat__icon-button:hover {
-  color: var(--primary, #111827);
-  background: rgba(0, 0, 0, 0.05);
-}
-
-@media (prefers-color-scheme: dark) {
-  .chat__icon-button:hover {
-    background: rgba(255, 255, 255, 0.08);
-  }
-}
 
 /*
  * 破坏性操作的两段式确认。
@@ -1409,55 +1187,5 @@ body:has(.chat__room.is-call-expanded) > .header {
   .chat__confirm-label,
   .chat__confirm-label--right {
     color: #f87171;
-  }
-}
-
-/*
- * 禁言时长选项：点喇叭后**在这一行里**展开的一排小按钮，紧贴喇叭右边。
- *
- * 曾经写成 `position: absolute`（想的是「别把这一行撑宽」），结果是什么都看不见：
- * `.chat__member-actions` 没有 position，绝对定位于是往上找定位祖先，
- * 菜单飘到成员面板外面去了，和它要操作的那一行彻底脱节。
- * 修法不是补一个 `position: relative` —— 那就成了浮层，
- * 而是让它老实待在行内：喇叭旁边多一小排按钮，看得见也点得到。
- */
-.chat__mute-menu {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.15rem;
-  flex: none;
-  padding: 0.12rem;
-  border: 1px solid var(--border, #e5e7eb);
-  border-radius: 6px;
-  background: var(--background, #fff);
-  white-space: nowrap;
-}
-
-@media (prefers-color-scheme: dark) {
-  .chat__mute-menu {
-    background: var(--background, #1f2937);
-    border-color: var(--border, #374151);
-  }
-}
-
-.chat__mute-option {
-  appearance: none;
-  border: none;
-  background: none;
-  padding: 0.15rem 0.4rem;
-  font-size: 0.78em;
-  border-radius: 4px;
-  color: var(--content, #374151);
-  cursor: pointer;
-}
-
-.chat__mute-option:hover {
-  background: rgba(0, 0, 0, 0.06);
-  color: var(--primary, #111827);
-}
-
-@media (prefers-color-scheme: dark) {
-  .chat__mute-option:hover {
-    background: rgba(255, 255, 255, 0.1);
   }
 }

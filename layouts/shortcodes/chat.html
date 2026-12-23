@@ -68,58 +68,70 @@
     <button type="button" class="chat__rooms-toggle" data-chat-rooms-toggle
             title="切换聊天室" aria-expanded="false" aria-controls="chat-rooms-panel">{{ .Page.Title }}</button>
     <button type="button" class="chat__settings-toggle" data-chat-settings-toggle
-            aria-expanded="false" aria-controls="chat-settings-panel" aria-label="聊天室设置">•••</button>
+            aria-expanded="false" aria-controls="chat-settings-panel" aria-label="聊天室设置" title="聊天室设置">
+      <svg viewBox="0 0 24 24" aria-hidden="true" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+        <path d="m9.5 4.4.6-2.4h3.8l.6 2.4 2.6 1.5 2.4-.7 1.9 3.3-1.8 1.8v3.4l1.8 1.8-1.9 3.3-2.4-.7-2.6 1.5-.6 2.4h-3.8l-.6-2.4-2.6-1.5-2.4.7-1.9-3.3 1.8-1.8v-3.4L2.6 8.5l1.9-3.3 2.4.7Z"/>
+        <circle cx="12" cy="12" r="3.5"/>
+      </svg>
+    </button>
   </div>
   <div id="chat-settings-panel" class="chat__settings-menu" data-chat-settings-menu hidden>
-        <strong>聊天室设置</strong>
-        <button type="button" data-chat-avatar hidden>更换头像</button>
-        <button type="button" data-chat-members-toggle aria-expanded="false" aria-controls="chat-members-panel" hidden>公告与房间成员</button>
-        <button type="button" data-chat-room-switch>切换房间</button>
-        <button type="button" data-chat-theme>切换深色模式</button>
-        <button type="button" class="chat__icon-button" data-chat-export
-                aria-label="导出本房间的全部内容" title="导出本房间的全部内容" hidden>
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-               stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8 2v8" />
-            <path d="M4.5 7 8 10.5 11.5 7" />
-            <path d="M3 13h10" />
-          </svg>导出聊天记录
-        </button>
-
-        <button type="button" class="chat__icon-button chat__icon-button--danger" data-chat-purge
-                aria-label="清空本房间的全部内容" title="清空本房间的全部内容" hidden>
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-               stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2.5 4h11" />
-            <path d="M6 4V2.5h4V4" />
-            <path d="M4.2 4l.6 9h6.4l.6-9" />
-            <path d="M6.6 6.8v3.6M9.4 6.8v3.6" />
-          </svg>清空当前房间
-        </button>
-
-        <button type="button" class="chat__icon-button" data-chat-password-button hidden
-                title="修改密码" aria-label="修改密码">
-          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" focusable="false">
-            <path fill="currentColor" d="M11.6 1.3a1.6 1.6 0 0 1 2.3 2.3l-.9.9-2.3-2.3zM9.9 3l2.3 2.3-6 6H3.9v-2.3z" />
-          </svg>修改密码
-        </button>
-        <button type="button" class="chat__icon-button" data-chat-logout hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/>
-          </svg>退出登录
-        </button>
+    <strong>聊天室设置</strong>
+    <button type="button" data-chat-room-switch>
+      <svg viewBox="0 0 24 24"><path d="M4 8h16l-4-4m4 12H4l4 4"/></svg>切换房间
+    </button>
+    <button type="button" data-chat-members-toggle aria-expanded="false" aria-controls="chat-members-panel" hidden>
+      <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20v-1a7 5 0 0 1 14 0v1m0-16a4 4 0 0 1 0 8m3 3q3 1 3 5"/></svg>房间成员
+    </button>
+    <button type="button" data-chat-theme>
+      <svg viewBox="0 0 24 24"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg><span>切换深色模式</span>
+    </button>
+    <div class="chat__settings-group">
+      <button type="button" data-chat-avatar hidden>
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3.5"/><path d="M5 19a8 7 0 0 1 14 0"/></svg>更换头像
+      </button>
+      <button type="button" data-chat-password-button hidden>
+        <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></svg>修改密码
+      </button>
+      <button type="button" data-chat-logout hidden>
+        <svg viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg>退出登录
+      </button>
+    </div>
+    <div class="chat__settings-group">
+      <button type="button" data-chat-export hidden>
+        <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出聊天记录
+      </button>
+      <button type="button" data-chat-purge hidden>
+        <svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7"/></svg>清空当前房间
+      </button>
+    </div>
   </div>
   <p class="chat__notice" data-chat-notice hidden></p>
+  <dialog class="chat__dialog" data-chat-announcement-dialog aria-labelledby="announcement-title">
+    <form class="chat__announcement-form" data-chat-announcement-form>
+      <div class="chat__panel-head"><strong id="announcement-title">房间公告</strong>
+        <button type="button" data-chat-announcement-cancel aria-label="关闭公告">×</button>
+      </div>
+      <p data-chat-announcement-read></p>
+      <textarea data-chat-announcement-input aria-label="公告内容" rows="5" maxlength="500" placeholder="写下要告诉大家的事…" hidden></textarea>
+      <p data-chat-announcement-error role="alert" hidden></p>
+      <div class="chat__form-actions" data-chat-announcement-actions hidden>
+        <span>清空后保存可撤下公告</span><button type="submit">保存</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="chat__dialog" data-chat-member-dialog aria-labelledby="member-name">
+    <div class="chat__panel-head"><strong>成员资料</strong>
+      <button type="button" data-chat-member-close aria-label="关闭成员资料">×</button>
+    </div>
+    <div data-chat-member-info></div>
+  </dialog>
   <aside class="chat__sidebar" data-chat-sidebar hidden>
   <section class="chat__announcement" data-chat-announcement hidden aria-label="房间公告">
-    <div class="chat__announcement-content"><strong>房间公告</strong><p data-chat-announcement-body></p></div>
-    <button type="button" class="chat__announcement-edit" data-chat-announcement-edit hidden>编辑</button>
-    <button type="button" class="chat__announcement-close" data-chat-announcement-close aria-label="关闭公告">×</button>
-    <form class="chat__announcement-form" data-chat-announcement-form hidden>
-      <label for="chat-announcement-input">编辑公告</label>
-      <textarea id="chat-announcement-input" data-chat-announcement-input maxlength="500"></textarea>
-      <button type="submit">保存</button><button type="button" data-chat-announcement-cancel>取消</button>
-    </form>
+    <div class="chat__panel-head"><strong>房间公告</strong>
+      <button type="button" data-chat-announcement-close aria-label="关闭公告">×</button>
+    </div>
+    <button type="button" data-chat-announcement-body></button>
   </section>
   <div class="chat__members-panel" id="chat-members-panel" data-chat-members-panel role="region" aria-label="成员列表" hidden>
     <div class="chat__panel-head"><strong>房间成员</strong><span class="chat__status" data-chat-status>正在加载…</span>
@@ -132,22 +144,13 @@
     <div class="chat__member-scroll">
     <p class="chat__members-status" data-chat-members-status>正在加载…</p>
 
-    <div class="chat__members-group">
-
-      <ul class="chat__members-list" data-chat-online-list></ul>
+    <ul class="chat__members-list" data-chat-member-list></ul>
+    <p class="chat__members-status" data-chat-search-empty hidden>没有匹配的成员</p>
     </div>
-
-    {{- /* 离线默认再折一层（向下展开），人多时面板不会被撑得老长 */ -}}
-    <div class="chat__members-group">
-      <button type="button" class="chat__members-title chat__members-title--toggle"
-              data-chat-offline-toggle aria-expanded="false" aria-controls="chat-members-offline">
-        离线 <span data-chat-offline-count>0</span>
-        <span class="chat__members-caret" aria-hidden="true"></span>
-      </button>
-      <ul class="chat__members-list" id="chat-members-offline" data-chat-offline-list hidden></ul>
-    </div>
-    </div>
-    <button type="button" class="chat__profile" data-chat-profile><span data-chat-me hidden></span><span aria-hidden="true">•••</span></button>
+    <button type="button" class="chat__profile" data-chat-profile title="个人设置">
+      <span data-chat-me hidden></span>
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>
+    </button>
   </div>
   </aside>
 
@@ -382,7 +385,10 @@
       </div>
     </section>
 
-    <button type="button" class="chat__bulletin" data-chat-bulletin hidden><span></span><b aria-label="关闭公告">×</b></button>
+    <div class="chat__bulletin" data-chat-bulletin hidden>
+      <button type="button" data-chat-bulletin-read></button>
+      <button type="button" data-chat-bulletin-close aria-label="关闭公告">×</button>
+    </div>
     <div class="chat__active-calls" data-chat-active-calls role="status" hidden></div>
     <div class="chat__messages" data-chat-messages>
       <button type="button" class="chat__button chat__more" data-chat-more hidden>加载更早的消息</button>
@@ -414,6 +420,12 @@
               <path d="M3 6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>
             </svg>
             <span>文件</span>
+          </button>
+          <button type="button" class="chat__tool" data-chat-announcement-open title="房间公告" aria-label="房间公告" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 8h4l12-5v16L8 14H4a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2Zm4 0v6m-3 0 2 7h4l-2-6"/>
+            </svg>
+            <span>公告</span>
           </button>
           <div class="chat__call-actions">
             <button type="button" class="chat__tool" data-chat-call-invite title="邀请一位房间成员视频通话"

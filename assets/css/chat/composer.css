@@ -202,7 +202,7 @@
 
 @media (max-width: 800px) {
   .chat .chat__room > .chat__composer {
-    grid-template-columns: 35px minmax(0, 1fr) 35px auto;
+    grid-template-columns: auto minmax(0, 1fr) 40px auto;
     align-items: center;
     gap: 4px;
     padding: 7px 9px 9px;
@@ -212,9 +212,15 @@
     border-radius: 0;
   }
   .chat__toolstrip { display: contents; }
-  .chat__tool { width: 35px; height: 40px; }
+  .chat__tool { width: 40px; height: 40px; border-radius: 50%; }
+  /* 使用明确列位。通话时第一列麦克风收起，输入区仍占弹性列。 */
+  .chat__room > .chat__composer textarea { grid-column: 2; }
+  .chat__tool[data-chat-voice] { grid-column: 1; }
+  .chat__tool[data-chat-emoji] { grid-column: 3; }
+  .chat__composer :is([data-chat-plus],[data-chat-send]) { grid-column: 4; }
   .chat__tool svg { width: 24px; height: 24px; }
   .chat__tool[data-chat-voice] { order: 1; }
+  .chat__tool[data-chat-voice][aria-pressed="false"]:active { background: var(--compose-active); }
   .chat .chat__room > .chat__composer textarea {
     order: 2;
     min-height: 40px;
@@ -236,6 +242,9 @@
     order: 5;
     grid-column: 1 / -1;
     grid-template-columns: repeat(4, minmax(0,1fr));
+    max-height: min(235px, 36dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     gap: 8px;
     margin-top: 4px;
     padding: 15px 0 8px;
@@ -248,6 +257,7 @@
     height: auto;
     min-width: 0;
     padding: 0;
+    border-radius: 0;
     background: none;
     color: var(--primary);
     gap: 7px;

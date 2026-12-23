@@ -1,37 +1,47 @@
 // 房间导航、在线名单、公告与个人设置共用一份登录态。
-;window.createYuloShell = function ({root, room, api, getMe, notice, avatar, editAvatar, loadMembers, clearPendingConfirm}) {
+;window.createYuloShell = function ({root, room, api, getMe, avatar, editAvatar, loadMembers, clearPendingConfirm}) {
   const $ = name => root.querySelector('[data-chat-' + name + ']')
   const bar = root.querySelector('.chat__bar')
   const logo = document.querySelector('.header .logo')
-  if (logo) logo.prepend(bar)
   const settings = $('settings-menu'), rooms = $('rooms-panel'), side = $('sidebar')
-  const toggle = bar.querySelector('[data-chat-settings-toggle]')
-  const switcher = bar.querySelector('[data-chat-rooms-toggle]')
-  const members = $('members-toggle'), panel = $('members-panel')
+  const toggle = $('settings-toggle'), switcher = $('rooms-toggle')
+  const members = $('members-toggle'), panel = $('members-panel'), details = $('member-dialog')
   const board = $('announcement'), form = $('announcement-form'), strip = $('bulletin')
-  const narrow = window.matchMedia?.('(max-width: 800px)')
-  const mobile = () => narrow?.matches ?? true
+  const editor = $('announcement-dialog'), input = $('announcement-input'), error = $('announcement-error')
+  const narrow = window.matchMedia('(max-width: 800px)')
   let active = false, drawer = false, current = {body: '', updatedAt: -1}, dismissed = -1
   let opener = null
 
   function layout() {
-    const visible = active && (!mobile() || drawer)
-    side.hidden = panel.hidden = !visible
-    members.setAttribute('aria-expanded', String(visible))
-    strip.hidden = !active || !mobile() || !current.body || current.updatedAt === dismissed
-    board.hidden = !current.body && getMe()?.role !== 'admin'
-    $('announcement-edit').hidden = getMe()?.role !== 'admin'
-    $('announcement-body').textContent = current.body || '暂无公告'
-    strip.querySelector('span').textContent = current.body
+    const mobile = narrow.matches
+    const host = mobile && logo ? logo : active ? $('room') : root
+    if (bar.parentElement !== host) host.prepend(bar)
+    side.hidden = panel.hidden = !active || (mobile && !drawer)
+    members.hidden = !mobile || !active
+    members.setAttribute('aria-expanded', String(drawer))
+    const visible = active && !!current.body.trim() && current.updatedAt !== dismissed
+    strip.hidden = !mobile || !visible
+    board.hidden = mobile || !visible
+    $('announcement-body').textContent = $('bulletin-read').textContent = current.body
+    $('announcement-read').textContent = current.body || '还没有发布公告'
   }
   function closeMenus() {
     settings.hidden = rooms.hidden = true
+    if (opener) opener.setAttribute('aria-expanded', 'false')
     toggle.setAttribute('aria-expanded', 'false')
     switcher.setAttribute('aria-expanded', 'false')
     drawer = false
-    form.hidden = true
     clearPendingConfirm()
     layout()
+  }
+  function position(menu) {
+    const rect = opener.getBoundingClientRect()
+    const up = rect.bottom > window.innerHeight / 2
+    const edge = up ? window.innerHeight - rect.top + 5 : rect.bottom + 5
+    menu.style.top = up ? 'auto' : edge + 'px'
+    menu.style.bottom = up ? edge + 'px' : 'auto'
+    menu.style.maxHeight = Math.max(80, window.innerHeight - edge - 10) + 'px'
+    menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 8)) + 'px'
   }
   function open(button, menu) {
     const opening = menu.hidden
@@ -40,68 +50,71 @@
     opener = button
     button.setAttribute('aria-expanded', 'true')
     menu.hidden = false
-    const box = bar.getBoundingClientRect()
-    menu.style.top = box.bottom + 4 + 'px'
-    menu.style.left = Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8)) + 'px'
-  }
-  function showMembers() {
-    closeMenus()
-    drawer = true
-    layout()
-    opener = toggle
-    if (mobile()) $('drawer-close').focus()
-    else $('search-toggle').focus()
+    position(menu)
+    if (button.matches(':focus-visible')) menu.querySelector('button:not([hidden]), a')?.focus({preventScroll:true})
   }
   toggle.onclick = () => open(toggle, settings)
   switcher.onclick = () => open(switcher, rooms)
   $('room-switch').onclick = switcher.onclick
-  $('profile').onclick = toggle.onclick
-  members.onclick = showMembers
-  $('drawer-close').onclick = closeMenus
-  $('avatar').onclick = () => { closeMenus(); editAvatar() }
-  $('theme').onclick = () => {
-    document.getElementById('theme-toggle')?.click()
-    themeLabel()
+  $('profile').onclick = () => open(narrow.matches ? toggle : $('profile'), settings)
+  members.onclick = () => {
+    closeMenus()
+    drawer = true
+    layout()
+    opener = toggle
+    $('drawer-close').focus()
   }
+  $('drawer-close').onclick = () => { closeMenus(); toggle.focus() }
+  $('avatar').onclick = () => { closeMenus(); editAvatar() }
+  $('theme').onclick = () => document.getElementById('theme-toggle')?.click()
   function themeLabel() {
-    $('theme').textContent = document.documentElement.dataset.theme === 'dark' ? '切换浅色模式' : '切换深色模式'
+    $('theme').querySelector('span').textContent = document.documentElement.dataset.theme === 'dark' ? '切换浅色模式' : '切换深色模式'
   }
   themeLabel()
+  new MutationObserver(themeLabel).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']})
   settings.addEventListener('click', e => {
     if (e.target.closest('[data-chat-logout],[data-chat-export],[data-chat-password-button]')) closeMenus()
   })
   document.addEventListener('pointerdown', e => {
     if (bar.contains(e.target) || settings.contains(e.target) || rooms.contains(e.target) ||
-        side.contains(e.target) || e.target.closest('.chat__mute-menu')) return
+        e.target.closest('dialog') || (drawer && side.contains(e.target)) || $('profile').contains(e.target)) return
     if (!settings.hidden || !rooms.hidden || drawer) closeMenus()
   })
   document.addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || e.defaultPrevented) return
-    if (!settings.hidden || !rooms.hidden || drawer || !form.hidden) {
+    if (e.key !== 'Escape' || e.defaultPrevented || editor.open || details.open) return
+    if (!settings.hidden || !rooms.hidden || drawer) {
       closeMenus()
       opener?.focus()
     }
   })
-  narrow?.addEventListener?.('change', closeMenus)
+  narrow.addEventListener('change', closeMenus)
+  window.addEventListener('resize', () => {
+    for (const menu of [rooms,settings]) if (!menu.hidden) position(menu)
+  })
+  for (const dialog of [editor, details]) {
+    dialog.addEventListener('click', e => {
+      if (e.target !== dialog) return
+      const r = dialog.getBoundingClientRect()
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close()
+    })
+  }
+  $('member-close').onclick = () => details.close()
+  details.onclose = clearPendingConfirm
   const search = $('search')
   function filter() {
     const query = search.value.trim().toLowerCase()
-    panel.querySelectorAll('.chat__member[data-username]').forEach(li => { li.hidden = !li.dataset.username.toLowerCase().includes(query) })
-    $('offline-list').hidden = !query && $('offline-toggle').getAttribute('aria-expanded') !== 'true'
+    let matches = 0
+    panel.querySelectorAll('.chat__member').forEach(li => {
+      li.hidden = !li.dataset.username.toLowerCase().includes(query)
+      if (!li.hidden) matches++
+    })
+    $('search-empty').hidden = !query || matches > 0
   }
   search.oninput = filter
   $('search-toggle').onclick = () => {
     search.hidden = !search.hidden
     $('search-toggle').setAttribute('aria-expanded', String(!search.hidden))
     if (search.hidden) { search.value = ''; filter() } else search.focus()
-  }
-  function updateMembers(list) {
-    const admins = new Set(list.filter(m => m.role === 'admin').map(m => m.id))
-    panel.querySelectorAll('.chat__member[data-username]').forEach(li => {
-      li.prepend(avatar(li.dataset.userId, li.dataset.username))
-      if (admins.has(li.dataset.userId)) li.classList.add('is-admin')
-    })
-    filter()
   }
   function announcement(data) {
     if (!active || typeof data?.body !== 'string' || !(data.updatedAt >= current.updatedAt)) return
@@ -116,46 +129,50 @@
       const data = await response.json()
       if (profile === getMe()) announcement(data)
     } catch {
-      if (profile === getMe() && active) $('announcement-body').textContent = '公告加载失败'
+      if (profile === getMe() && active && current.updatedAt < 0) $('announcement-read').textContent = '公告加载失败，请重新打开'
     }
   }
-  strip.onclick = e => {
-    if (e.target.closest('b')) { dismissed = current.updatedAt; layout() }
-    else showMembers()
+  $('announcement-close').onclick = $('bulletin-close').onclick = () => { dismissed = current.updatedAt; layout() }
+  $('announcement-open').onclick = $('announcement-body').onclick = $('bulletin-read').onclick = async () => {
+    closeMenus()
+    error.hidden = true
+    input.hidden = $('announcement-actions').hidden = true
+    const read = $('announcement-read')
+    read.hidden = false
+    editor.showModal()
+    if (current.updatedAt < 0) {
+      read.textContent = '正在获取公告…'
+      await refresh()
+    }
+    if (!editor.open || current.updatedAt < 0 || getMe()?.role !== 'admin') return
+    read.hidden = true
+    input.hidden = $('announcement-actions').hidden = false
+    input.value = current.body
+    input.focus()
   }
-  $('announcement-close').onclick = () => {
-    const body = $('announcement-body')
-    body.hidden = !body.hidden
-    $('announcement-close').textContent = body.hidden ? '⌄' : '⌃'
-  }
-  $('announcement-close').textContent = '⌃'
-  $('announcement-close').setAttribute('aria-label','折叠或展开公告')
-  $('announcement-edit').onclick = () => {
-    form.hidden = false
-    $('announcement-input').value = current.body
-    $('announcement-input').focus()
-  }
-  $('announcement-cancel').onclick = () => { form.hidden = true }
+  $('announcement-cancel').onclick = () => editor.close()
   form.onsubmit = async e => {
     e.preventDefault()
+    if (getMe()?.role !== 'admin' || input.hidden) return
     const profile = getMe(), submit = form.querySelector('[type=submit]')
     submit.disabled = true
+    error.hidden = true
     try {
-      const response = await api('/api/announcement', {method:'PUT', body:{room,body:$('announcement-input').value}})
+      const response = await api('/api/announcement', {method:'PUT', body:{room,body:input.value.trim()}})
       const data = await response.json()
       if (profile !== getMe()) return
       if (!response.ok) throw new Error(data.error || '未能保存公告')
+      dismissed = -1
       announcement(data)
-      form.hidden = true
-      $('announcement-body').hidden = false
+      editor.close()
     } catch (err) {
-      if (profile === getMe()) notice(err.message, 'error')
+      if (profile === getMe()) { error.textContent = err.message; error.hidden = false }
     } finally { submit.disabled = false }
   }
   function enter() {
     const me = getMe()
     active = true
-    members.hidden = $('avatar').hidden = false
+    $('avatar').hidden = false
     $('profile').prepend(avatar(me.id, me.username))
     closeMenus()
     refresh()
@@ -163,15 +180,18 @@
   }
   function leave() {
     active = false
-    members.hidden = $('avatar').hidden = true
+    editor.close()
+    details.close()
+    $('avatar').hidden = true
     $('profile').querySelector('.chat__avatar')?.remove()
     current = {body:'', updatedAt:-1}
     search.value = ''
-    search.hidden = true
+    search.hidden = $('search-empty').hidden = true
     $('search-toggle').setAttribute('aria-expanded', 'false')
-    $('announcement-input').value = ''
+    input.value = ''
     dismissed = -1
     closeMenus()
   }
-  return {enter, leave, closeMenus, refresh, announcement, updateMembers}
+  layout()
+  return {enter, leave, closeMenus, refresh, announcement, updateMembers:filter}
 }

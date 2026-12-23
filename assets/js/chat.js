@@ -103,10 +103,9 @@
     passwordHint: root.querySelector('[data-chat-password-hint]'),
     membersToggle: root.querySelector('[data-chat-members-toggle]'),
     membersStatus: root.querySelector('[data-chat-members-status]'),
-    onlineList: root.querySelector('[data-chat-online-list]'),
-    offlineList: root.querySelector('[data-chat-offline-list]'),
-    offlineToggle: root.querySelector('[data-chat-offline-toggle]'),
-    offlineCount: root.querySelector('[data-chat-offline-count]'),
+    memberList: root.querySelector('[data-chat-member-list]'),
+    memberDialog: root.querySelector('[data-chat-member-dialog]'),
+    memberInfo: root.querySelector('[data-chat-member-info]'),
     exportButton: root.querySelector('[data-chat-export]'),
     purgeButton: root.querySelector('[data-chat-purge]'),
     upload: root.querySelector('[data-chat-upload]'),
@@ -142,14 +141,9 @@
   /** 本次连接是不是重连连上的。重连成功后要补拉一次历史，见 catchUp()。 */
   var pendingCatchUp = false
   var membersLoading = false
+  var queuedMembersScope = null
   var membersRefreshTimer = null
-  /**
-   * 上一次拉到的**全量**成员名单。
-   *
-   * 存在的原因：presence 刷新走的是 `scope=online`（不读 D1），
-   * 那边只回「此刻谁在线」，给不出离线名单。要画出「在线 / 离线」两组，
-   * 就得拿这份缓存当底子 —— 在线的人标 online，其余的都算离线。
-   */
+  // 在线快照只含当前连接，保留全量成员以更新同一份列表。
   var memberCache = []
   var videoCalls = typeof window.createYuloCallController === 'function'
     ? window.createYuloCallController(root, {
@@ -660,13 +654,15 @@
     var cards = document.createDocumentFragment()
     var statuses = document.createDocumentFragment()
     roomCalls.forEach(function (call) {
+      // 参与者已有实时通话栏，避免消息末尾重复显示邀请。
+      if (isCalling() && me && (call.caller.userId === me.id || call.callee?.userId === me.id)) return
       if (call.phase === 'active' && call.callee && typeof call.callee.username === 'string') {
         var status = document.createElement('p')
         status.className = 'chat__active-call-status'
         status.textContent = call.caller.username + '、' + call.callee.username + '正在视频通话'
         statuses.appendChild(status)
       }
-      if (!call.publicInvite) return
+      if (!call.publicInvite || call.phase === 'active') return
 
       var card = document.createElement('article')
       card.className = 'chat__call-card'
@@ -1100,15 +1096,6 @@
     return '禁言 ' + Math.ceil(left / day) + ' 天'
   }
 
-  /**
-   * 禁言 / 解除禁言。
-   *
-   * 时长用 `prompt` 问而不是做成一排按钮：档位不好定（5 分钟？1 小时？1 天？），
-   * 而 `prompt` 里可以填任意分钟数。确定后再走接口。
-   *
-   * 失败只提示不刷新名单 —— 服务端状态没变，刷新了也是一样的。
-   */
-  /** 禁言时长档位（分钟）。1 小时起步、到 30 天封顶，和后端的上限一致。 */
   var MUTE_PRESETS = [
     { label: '1 小时', minutes: 60 },
     { label: '1 天', minutes: 60 * 24 },
@@ -1116,79 +1103,36 @@
     { label: '30 天', minutes: 60 * 24 * 30 },
   ]
 
-  /**
-   * 点喇叭：解除禁言直接做（不是破坏性操作，无需确认），
-   * 设置禁言则**在这行里**展开时长选项，紧贴喇叭右边。
-   *
-   * 刻意不用 prompt 问「多少分钟」：那既要用户自己想数字，
-   * 又要他在一个系统弹窗里输。给几个常用档位一键点完更省事，
-   * 而且档位本身就是相对时间（「1 天」比「1440 分钟」好判断）。
-   *
-   * 也刻意不做成浮层：选项就插在喇叭**后面**（insertBefore 到 button.nextSibling），
-   * 和它要操作的那一行绑死，不存在「飘到别处去了」这种问题。
-   */
   function toggleMute(member, button) {
-    var currentlyMuted = mutedText(member.mutedUntil) !== null
-    if (currentlyMuted) {
+    clearPendingConfirm()
+    if (mutedText(member.mutedUntil)) {
       applyMute(member, null, button, '已解除禁言')
       return
     }
-
-    /*
-     * 反复点喇叭就收起选项。
-     *
-     * 这里原先调的是 `clearPendingConfirm()` —— 那是**注销确认标签**的清理函数，
-     * 和这个菜单毫无关系（它操作的是 `pendingConfirm`，从没碰过菜单）。
-     * 于是「再点一次就收起」这句注释承诺的行为从来没有实现过：
-     * 菜单只会等 10 秒超时自己消失。它是复制粘贴留下的残骸，
-     * 也正是它让这段看起来「已经有处理了」，所以顺手删掉。
-     */
-    var sibling = button.nextSibling
-    if (sibling !== null && sibling.className === 'chat__mute-menu') {
-      closeMuteMenu(sibling)
-      return
-    }
-    // 打开新菜单之前，让上一个「确认删除？」作废 —— 免得屏幕上同时挂着
-    // 两个待确认的提示，用户分不清哪个会被执行。
-    clearPendingConfirm()
-
-    var menu = document.createElement('span')
+    const existing = el.memberInfo.querySelector('.chat__mute-menu')
+    button.setAttribute('aria-expanded', String(!existing))
+    if (existing) return existing.remove()
+    const menu = document.createElement('div')
     menu.className = 'chat__mute-menu'
-    MUTE_PRESETS.forEach(function (preset) {
-      var option = document.createElement('button')
+    for (const preset of MUTE_PRESETS) {
+      const option = document.createElement('button')
       option.type = 'button'
-      option.className = 'chat__mute-option'
       option.textContent = preset.label
-      option.addEventListener('click', function () {
-        closeMuteMenu(menu)
-        applyMute(member, preset.minutes, button, '已禁言 ' + member.username)
-      })
-      menu.appendChild(option)
-    })
-    // 插在喇叭右边（不是 appendChild 到末尾）—— 两个图标之间多出一小排按钮，
-    // 眼睛顺着喇叭看过去就是它，不用在整行里找。
-    button.parentNode.insertBefore(menu, button.nextSibling)
-
-    // 10 秒后自动收起，避免选项一直挂在名单上
-    var timer = window.setTimeout(function () {
-      closeMuteMenu(menu)
-    }, 10000)
-    menu.dataset.timer = String(timer)
+      option.onclick = () => {
+        menu.remove()
+        button.setAttribute('aria-expanded', 'false')
+        applyMute(member, preset.minutes, button, '已禁言 ' + member.username + ' · ' + preset.label)
+      }
+      menu.append(option)
+    }
+    button.after(menu)
   }
 
-  /**
-   * 收起禁言时长菜单。
-   *
-   * **必须把定时器一起清掉**。原先只做 `removeChild`，那个 10 秒的 setTimeout
-   * 照样会到点执行，只是发现 `parentNode` 已经是 null 而空跑一次 ——
-   * 看着无害，但反复开关几次就攒下同样数量的待执行定时器，
-   * 而且它们都还攥着已经脱离文档的菜单节点。手动收起时清掉才是对的。
-   */
-  function closeMuteMenu(menu) {
-    if (menu === null || menu === undefined) return
-    var timer = menu.dataset.timer
-    if (timer !== undefined && timer !== '') window.clearTimeout(Number(timer))
-    if (menu.parentNode !== null) menu.parentNode.removeChild(menu)
+  function endMemberAction(button, error) {
+    if (el.memberDialog.open && el.memberInfo.contains(button)) {
+      if (error) el.memberInfo.querySelector('[role=alert]').textContent = error.message
+      else el.memberDialog.close()
+    } else if (error) notice(error.message, 'error')
   }
 
   function applyMute(member, minutes, button, doneText) {
@@ -1214,13 +1158,14 @@
           })
       })
       .then(function (payload) {
-        notice(doneText + (payload && payload.mutedUntil ? '，到期时间已显示在名单里' : ''))
+        endMemberAction(button)
+        notice(doneText)
         // 重新拉全量：禁言状态变了，但成员行上的标签要走服务端才算得准
         // （前端那个 mutedUntil 是旧数据，自己改会和 DB 漂移）。
         loadMembers(false)
       })
       .catch(function (error) {
-        notice(error.message, 'error')
+        endMemberAction(button, error)
       })
       .then(function () {
         button.disabled = false
@@ -1319,8 +1264,9 @@
 
   function confirmDeleteMember(member, button) {
     if (me === null || member.id === me.id) return
-    // 注销的提示按要求放在 x 的**左边**
-    if (!armDestructiveConfirm(button, '确认删除？', 'left')) return
+    el.memberInfo.querySelector('.chat__mute-menu')?.remove()
+    el.memberInfo.querySelector('[aria-expanded]')?.setAttribute('aria-expanded','false')
+    if (!armDestructiveConfirm(button, '再次点击将永久注销此账号', 'left')) return
 
     button.disabled = true
     api('/api/users/' + encodeURIComponent(member.id), { method: 'DELETE' })
@@ -1338,6 +1284,7 @@
           })
       })
       .then(function (payload) {
+        endMemberAction(button)
         notice(
           '已注销 ' + member.username +
             (payload && payload.renamedMessages ? '，保留了 ' + payload.renamedMessages + ' 条消息' : ''),
@@ -1345,168 +1292,91 @@
         loadMembers(false)
       })
       .catch(function (error) {
-        notice(error.message, 'error')
+        endMemberAction(button, error)
         button.disabled = false
       })
   }
 
+  function showMember(member) {
+    const info = el.memberInfo
+    const name = document.createElement('strong')
+    name.id = 'member-name'
+    name.textContent = member.username
+    const status = document.createElement('small')
+    const seen = member.lastSeenAt ? ' · 上次在线 ' + lastSeenText(member.lastSeenAt) : ''
+    status.textContent = [member.role === 'admin' && '管理员', member.online ? '在线' : '离线' + seen,
+      mutedText(member.mutedUntil)].filter(Boolean).join(' · ')
+    info.replaceChildren(mediaUI.avatar(member.id, member.username), name, status)
+
+    function action(text, className, onclick) {
+      const button = document.createElement('button')
+      button.className = className
+      button.type = 'button'
+      button.textContent = text
+      button.onclick = () => onclick(button)
+      info.append(button)
+      return button
+    }
+    if (member.id === me.id) {
+      action('更换头像', '', () => { el.memberDialog.close(); shell.closeMenus(); mediaUI.editAvatar() })
+    } else {
+      if (member.online) {
+        const call = action('视频通话', 'chat__member-call', () => {
+          if (!canInvite()) return
+          el.memberDialog.close()
+          shell.closeMenus()
+          videoCalls.invite(member)
+        })
+        call.hidden = !canInvite()
+        call.prepend(el.callInvite.querySelector('svg').cloneNode(true))
+      }
+      if (me.role === 'admin') {
+        action(mutedText(member.mutedUntil) ? '解除禁言' : '禁言', 'chat__member-action', button => toggleMute(member, button))
+        action('注销此账号', 'chat__member-action--danger', button => confirmDeleteMember(member, button))
+      }
+    }
+    const error = document.createElement('p')
+    error.setAttribute('role','alert')
+    info.append(error)
+    el.memberDialog.showModal()
+  }
+
   function memberNode(member) {
-    var item = document.createElement('li')
+    const item = document.createElement('li')
     item.className = 'chat__member'
     item.dataset.userId = member.id
     item.dataset.username = member.username
-    if (member.online === true) item.classList.add('is-online')
-    if (me !== null && member.id === me.id) item.classList.add('is-me')
-
-    var name = document.createElement('span')
+    item.classList.toggle('is-online', member.online === true)
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.setAttribute('aria-haspopup','dialog')
+    button.setAttribute('aria-label', member.username + (member.online ? '，在线' : '，离线') + (member.role === 'admin' ? '，管理员' : ''))
+    button.onclick = () => showMember(member)
+    const portrait = document.createElement('span')
+    portrait.className = 'chat__portrait'
+    portrait.append(mediaUI.avatar(member.id, member.username))
+    const name = document.createElement('span')
     name.className = 'chat__member-name'
-    // 用户名照旧走 textContent，不经过 HTML 解析
     name.textContent = member.username
-    item.appendChild(name)
-
-    // 次要信息：只给离线的人显示「上次在线」——在线的人这个信息没有意义。
-    // 紧贴名字右边（DOM 顺序就是视觉顺序），颜色更淡、字号更小。
-    if (member.online !== true) {
-      var seen = document.createElement('span')
-      seen.className = 'chat__member-seen'
-      seen.textContent = lastSeenText(member.lastSeenAt)
-      item.appendChild(seen)
+    button.append(portrait, name)
+    if (member.role === 'admin') {
+      const badge = document.createElement('span')
+      badge.className = 'chat__badge'
+      badge.textContent = '管理员'
+      button.append(badge)
     }
-
-    var muted = mutedText(member.mutedUntil)
-    if (muted !== null) {
-      var tag = document.createElement('span')
-      tag.className = 'chat__member-muted'
-      tag.textContent = muted
-      item.appendChild(tag)
-    }
-
-    if (member.online && me && member.id !== me.id) {
-      var call = document.createElement('button')
-      call.type = 'button'
-      call.className = 'chat__member-call'
-      call.title = '与' + member.username + '视频通话'
-      call.setAttribute('aria-label', call.title)
-      call.hidden = !canInvite()
-      var icon = el.callInvite?.querySelector('svg')?.cloneNode(true)
-      if (icon) call.appendChild(icon)
-      else call.textContent = '视频'
-      call.addEventListener('click', function () {
-        if (!canInvite()) return
-        shell.closeMenus()
-        videoCalls.invite(member)
-      })
-      item.appendChild(call)
-    }
-
-    // 管理员操作按钮靠右（margin-left:auto），所以「不显示」时名字和
-    // 次要信息自然贴左——不能给它留空占位，那样普通用户看着会莫名多一段空白。
-    if (me !== null && me.role === 'admin' && member.id !== me.id) {
-      item.appendChild(moderationButtons(member))
-    }
+    item.append(button)
     return item
   }
 
-  /**
-   * 造一个 SVG 图标。
-   *
-   * 不用 innerHTML 拼字符串：成员列表里的用户名是用户输入，
-   * 这里虽然不直接拼它，但「所有用户数据都走 textContent」这条规矩值得守住 ——
-   * 靠 createElementNS 就不存在「万一有个名字带尖括号」的可能。
-   *
-   * 图形用 path 的 d 属性，都是 16x16 视口的极简形状。
-   */
-  function moderationIcon(kind) {
-    var NS = 'http://www.w3.org/2000/svg'
-    var svg = document.createElementNS(NS, 'svg')
-    svg.setAttribute('viewBox', '0 0 16 16')
-    svg.setAttribute('width', '13')
-    svg.setAttribute('height', '13')
-    svg.setAttribute('aria-hidden', 'true')
-    svg.setAttribute('focusable', 'false')
-
-    var path = document.createElementNS(NS, 'path')
-    path.setAttribute('fill', 'currentColor')
-    path.setAttribute(
-      'd',
-      // 喇叭：禁言。斜杠是单独一条 path，这样能画成「斜杠盖在喇叭上」。
-      kind === 'mute'
-        ? 'M8 2.5 4.8 5H2.5v6h2.3L8 13.5z M10.5 6l1 1 1-1 .8.8-1 1 1 1-.8.8-1-1-1 1-.8-.8 1-1-1-1z'
-        // 垃圾桶：注销。
-        : 'M6 1.5h4l.6 1H14v1.5H2V2.5h3.4z M3.5 5h9l-.7 9.2a1 1 0 0 1-1 .8H5.2a1 1 0 0 1-1-.8z',
-    )
-    svg.appendChild(path)
-    return svg
-  }
-
-  /** 管理员专属的两个小图标：禁言、注销。
-   *
-   * 用 textContent 画图标字符而不是 innerHTML/svg —— 成员名是用户输入，
-   * 这里虽然不直接拼它，但保持「所有用户数据都走 textContent」这条规矩不破。
-   * 真正的 SVG 图标在 `moderationIcon()` 里用 createElementNS 构造。
-   */
-  function moderationButtons(member) {
-    var wrap = document.createElement('span')
-    wrap.className = 'chat__member-actions'
-
-    var muteButton = document.createElement('button')
-    muteButton.type = 'button'
-    muteButton.className = 'chat__member-action'
-    muteButton.title = mutedText(member.mutedUntil) === null ? '禁言' : '解除禁言'
-    muteButton.setAttribute('aria-label', muteButton.title)
-    muteButton.appendChild(moderationIcon('mute'))
-    muteButton.addEventListener('click', function (event) {
-      event.stopPropagation()
-      toggleMute(member, muteButton)
-    })
-
-    var deleteButton = document.createElement('button')
-    deleteButton.type = 'button'
-    deleteButton.className = 'chat__member-action chat__member-action--danger'
-    deleteButton.title = '注销该用户'
-    deleteButton.setAttribute('aria-label', '注销 ' + member.username)
-    deleteButton.appendChild(moderationIcon('trash'))
-    deleteButton.addEventListener('click', function (event) {
-      event.stopPropagation()
-      confirmDeleteMember(member, deleteButton)
-    })
-
-    wrap.appendChild(muteButton)
-    wrap.appendChild(deleteButton)
-    return wrap
-  }
-
-  function fillMemberList(list, members) {
-    if (list === null) return
-    list.textContent = ''
-    if (members.length === 0) {
-      var none = document.createElement('li')
-      none.className = 'chat__member chat__member--none'
-      none.textContent = '（暂无）'
-      list.appendChild(none)
-      return
-    }
-    members.forEach(function (member) {
-      list.appendChild(memberNode(member))
-    })
-  }
-
   function renderMembers(members) {
-    var online = members.filter(function (member) {
-      return member.online === true
-    })
-    var offline = members.filter(function (member) {
-      return member.online !== true
-    })
-
-    fillMemberList(el.onlineList, online)
-    fillMemberList(el.offlineList, offline)
-
-    if (el.offlineCount !== null) el.offlineCount.textContent = String(offline.length)
-
+    const focusId = document.activeElement?.closest('.chat__member')?.dataset.userId
+    const rows = members.slice().sort((a,b) => Number(b.online) - Number(a.online)).map(memberNode)
+    el.memberList.replaceChildren(...rows)
     setMembersStatus('')
-    shell.updateMembers(members)
+    shell.updateMembers()
     messageUI.refreshMembers(members)
+    if (focusId) rows.find(row => row.dataset.userId === focusId)?.firstChild.focus({preventScroll:true})
   }
 
   /**
@@ -1521,10 +1391,16 @@
    * 缓存里的人，在线集合里有就算在线，没有就算离线。
    */
   function loadMembers(onlineOnly) {
-    if (!me || membersLoading) return
+    if (!me) return
+    // 首次全量拉取可能早于 WebSocket ready。保留期间发生的刷新，全量优先。
+    if (membersLoading) {
+      if (queuedMembersScope !== 'all') queuedMembersScope = onlineOnly ? 'online' : 'all'
+      return
+    }
     var profile = me
     membersLoading = true
-    setMembersStatus('正在加载…')
+    if (!memberCache.length) setMembersStatus('正在加载…')
+    onlineOnly = onlineOnly && memberCache.length > 0
 
     var query = '/api/members?room=' + encodeURIComponent(ROOM)
     if (onlineOnly) query += '&scope=online'
@@ -1564,7 +1440,11 @@
         if (me === profile) setMembersStatus(error.message, 'error')
       })
       .then(function () {
-        if (me === profile) membersLoading = false
+        if (me !== profile) return
+        membersLoading = false
+        const scope = queuedMembersScope
+        queuedMembersScope = null
+        if (scope) loadMembers(scope === 'online')
       })
   }
 
@@ -1585,9 +1465,9 @@
   }
 
   function resetMembers() {
-    fillMemberList(el.onlineList, [])
-    fillMemberList(el.offlineList, [])
-    if (el.offlineCount !== null) el.offlineCount.textContent = '0'
+    queuedMembersScope = null
+    el.memberList.replaceChildren()
+    el.memberInfo.replaceChildren()
     setMembersStatus('')
     // 缓存也要清：它是「上一个账号看到的名单」，留着下一个账号会看到别人的名字。
     memberCache = []
@@ -1782,7 +1662,7 @@
     }
     if (event.type === 'presence') {
       setStatus(onlineStatus(event.online), 'online')
-      // 有人进/出，名单里那两组的归属要跟着变。
+      // 有人进出，更新名单里的在线状态。
       //
       // 注意这条事件**只**负责人数和名单刷新 —— 「XX 加入了房间」那句提示
       // 是作为一条独立的系统 `message` 事件来的（服务端要落库，见 room.ts
@@ -2351,16 +2231,6 @@
 
   if (el.more !== null) {
     el.more.addEventListener('click', loadOlder)
-  }
-
-  // 「离线」那一行本身也是折叠按钮，展开方向朝下
-  if (el.offlineToggle !== null) {
-    el.offlineToggle.addEventListener('click', function () {
-      if (el.offlineList === null) return
-      var expanded = el.offlineList.hidden
-      el.offlineList.hidden = !expanded
-      el.offlineToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false')
-    })
   }
 
   if (el.logout !== null) {
