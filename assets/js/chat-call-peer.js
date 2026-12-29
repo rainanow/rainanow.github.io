@@ -3,6 +3,7 @@
 
   // 只管理 WebRTC。聊天 WebSocket 的续期、重连由主控制器负责。
   const iceRequestTimeout = 8000
+  const iceRenewWindow = 5 * 60_000
   const retryableIceErrors = new Set(['TypeError', 'NetworkError', 'AbortError', 'TimeoutError'])
   const displayChannelLabel = 'chat-call-display-v1'
   const mediaGraceMs = 10_000
@@ -50,6 +51,8 @@
           await current.pc.setLocalDescription({ type: 'rollback' })
         }
         if (getCall() !== current || current.pc.signalingState !== 'stable') return
+        await refreshRestartIce(current)
+        if (getCall() !== current) return
         current.generation = (current.generation ?? 0) + 1
         current.earlyIce = []
         await localDescription(current, 'offer')
@@ -79,11 +82,12 @@
       }
     }
 
-    async function requestIce(current) {
-      for (let attempt = 0; attempt < 2 && getCall() === current; attempt++) {
+    async function requestIce(current, refreshing = false) {
+      const attempts = refreshing ? 1 : 2
+      for (let attempt = 0; attempt < attempts && getCall() === current; attempt++) {
         const controller = new AbortController()
         current.iceRequest = controller
-        const timeout = setTimeout(() => controller.abort(), iceRequestTimeout)
+        const timeout = setTimeout(() => controller.abort(), refreshing ? 3500 : iceRequestTimeout)
         try {
           const response = await api('/api/calls/ice-servers', {
             method: 'POST', signal: controller.signal,
@@ -96,6 +100,7 @@
           if (response.ok && Array.isArray(config?.iceServers)) {
             return {
               iceServers: config.iceServers,
+              expiresAt: Number.isFinite(config.expiresAt) ? config.expiresAt : undefined,
               iceTransportPolicy: config.iceTransportPolicy === 'relay' ? 'relay' : 'all',
               maxVideoBitrate: config.maxVideoBitrate,
             }
@@ -103,13 +108,28 @@
           return { error: typeof config?.error === 'string' && config.error || '无法获取音视频连接配置' }
         } catch (error) {
           if (getCall() !== current) return null
-          if (attempt === 1 || !retryableIceErrors.has(error?.name)) throw error
+          if (attempt + 1 === attempts || !retryableIceErrors.has(error?.name)) throw error
         } finally {
           clearTimeout(timeout)
           current.iceRequest = null
         }
       }
       return null
+    }
+
+    // 长通话切网时再取临时凭证。两端均在本轮收集候选前更新，保留原线路和设备。
+    async function refreshRestartIce(current) {
+      if (current.iceExpiresAt == null || current.iceExpiresAt > Date.now() + iceRenewWindow) return
+      try {
+        const config = await requestIce(current, true)
+        if (getCall() !== current || !config?.iceServers?.length ||
+            (config.iceTransportPolicy === 'relay') !== current.domesticRelay) return
+        const pc = current.pc
+        pc.setConfiguration({ ...pc.getConfiguration(), iceServers: config.iceServers })
+        current.iceExpiresAt = config.expiresAt
+      } catch {
+        // 切网时接口可能短暂不可达。继续尝试已有路径，下次重连再取。
+      }
     }
 
     async function connectMedia(current) {
@@ -127,6 +147,7 @@
         if (config.error) return failMedia(current, config.error)
         stage = '初始化浏览器连接'
         current.domesticRelay = config.iceTransportPolicy === 'relay'
+        current.iceExpiresAt = config.expiresAt
         if (current.domesticRelay) camera.configureRelay(current, config.maxVideoBitrate)
         // 国内线路仅要求主叫强制中继，被叫可直接连接这个中继。
         const iceTransportPolicy = current.domesticRelay && current.role === 'callee' ? 'all' : config.iceTransportPolicy
@@ -213,6 +234,8 @@
         const pc = current.pc
         if (event.action === 'offer' && event.generation) {
           if (!current.canRestart || current.role !== 'callee' || event.generation <= (current.generation ?? 0)) return
+          await refreshRestartIce(current)
+          if (getCall() !== current) return
           current.generation = event.generation
           current.earlyIce = []
         } else if (event.generation !== current.generation) return
